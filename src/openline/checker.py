@@ -49,7 +49,8 @@ _HAS_DIGIT = re.compile(r"\d")
 # Words people put next to a number. Removed before parsing so "(fax)" isn't read as the digits 329.
 _LABEL = re.compile(r"(?i)\b(?:fax|home|work|office|cell|cellular|cellphone|mobile|mob|phone|ph|tel|telephone|direct|"
                     r"main|whatsapp|sms|text|voice|landline|primary|secondary|other|number|no)\b\s*[.:]?")
-_EXT_WORD = re.compile(r"(?i)\b(?:extension|ext|x)\b\.?")
+_EXT_WORD = re.compile(r"(?i)(?<![a-z])(?:extension|ext|x)(?=[\s.=:]*\d)")     # ext 5, x22, ext.345
+_EXT_TOKENS = {"ext", "ext.", "x", "extension"}
 _LETTER = re.compile(r"[A-Za-z]")
 
 
@@ -103,6 +104,43 @@ def clean_cell(raw) -> tuple[str, str | None]:
     return text, None
 
 
+_SPLIT = re.compile(r"\s*(?:[,;/|]|\bor\b|\band\b)\s*", re.I)
+
+
+def first_number(text: str) -> tuple[str, bool]:
+    """`202 456 1111, 202 456 1112` -> the first number, and True. One number per cell is the norm."""
+    parts = [p for p in _SPLIT.split(text) if p]
+    with_digits = [p for p in parts if sum(c.isdigit() for c in p) >= 7]
+    if len(with_digits) >= 2:
+        return with_digits[0], True
+    return text, False
+
+
+def drop_stray_words(text: str) -> str:
+    """`202-456-1111 Joe`, `Call 202-456-1111`: drop whole words that stand apart from the digits.
+
+    Only when a full number is left without them, so `1 800 FLOWERS` keeps its letters.
+    """
+    tokens = text.split()
+    kept = [t for t in tokens if not t.strip(".,:;()").isalpha() or t.lower() in _EXT_TOKENS]
+    if len(kept) != len(tokens) and sum(c.isdigit() for c in "".join(kept)) >= 7:
+        # keep an extension marker together with what follows it
+        return " ".join(kept)
+    return text
+
+
+def normalise_region(region: str | None) -> str | None:
+    """Two-letter country for numbers with no country code. None / "" / "none" mean: no default."""
+    code = (region or "").strip().upper()
+    if code in ("", "NONE"):
+        return None
+    code = {"UK": "GB"}.get(code, code)
+    if code not in phonenumbers.SUPPORTED_REGIONS:
+        raise ValueError(f"'{region}' is not a country code openline knows. Use a two-letter code such as US, GB, "
+                         "DE or AU, or 'none' if every number has its country code.")
+    return code
+
+
 def has_vanity_letters(text: str) -> bool:
     """Letters that libphonenumber will turn into digits (1-800-FLOWERS), not an extension marker."""
     return bool(_LETTER.search(_EXT_WORD.sub(" ", text)))
@@ -136,7 +174,16 @@ def _parse(text: str, region: str | None):
             except phonenumbers.NumberParseException:
                 alt = None
             if alt is not None and phonenumbers.is_valid_number(alt):
-                return alt, "assumed_missing_plus"
+                if region is None:
+                    # No default country was given, so "international without the plus" is the only reading.
+                    return alt, "assumed_missing_plus"
+                # With a default country this is as likely a typo (one digit too many) as a foreign
+                # number, so don't guess: stay invalid and say what it would be with a plus.
+                hint = f"valid_with_a_plus_as_{phonenumbers.region_code_for_number(alt) or alt.country_code}"
+                if num is None:
+                    first_error.hint = hint
+                    raise first_error
+                return num, hint
     if num is None:
         raise first_error
     return num, ""
@@ -164,7 +211,7 @@ def company_answer(company_type: str, company: str) -> tuple[str, float, str]:
 class Checker:
     def __init__(self, default_region: str | None = "US", table: BlockTable | None = None, lookup=None):
         """`lookup` is an optional callable(e164) -> dict used for the paid exact mode."""
-        self.default_region = (default_region or "").upper() or None
+        self.default_region = normalise_region(default_region)
         self.table = table or default_table()
         self.lookup = lookup
         self._lookup_cache: dict[str, dict] = {}     # one paid lookup per number, however it was written
@@ -177,7 +224,9 @@ class Checker:
             return _invalid(original, problem)
         if not _HAS_DIGIT.search(text):
             return _invalid(original, "not_a_number")
-        region = (region or "").upper() or self.default_region
+        text, several = first_number(text)
+        text = drop_stray_words(text)
+        region = normalise_region(region) if region else self.default_region
         try:
             num, note = _parse(text, region)
         except phonenumbers.NumberParseException as exc:
@@ -189,6 +238,8 @@ class Checker:
                 phonenumbers.NumberParseException.TOO_SHORT_NSN: "too_short",
                 phonenumbers.NumberParseException.TOO_LONG: "too_long",
             }.get(exc.error_type, "not_a_number")
+            if getattr(exc, "hint", ""):
+                reason += "; " + exc.hint
             return _invalid(original, reason)
         if not phonenumbers.is_valid_number(num):
             why = phonenumbers.is_possible_number_with_reason(num)
@@ -198,6 +249,8 @@ class Checker:
                 phonenumbers.ValidationResult.INVALID_COUNTRY_CODE: "invalid_country_code",
                 phonenumbers.ValidationResult.INVALID_LENGTH: "wrong_length",
             }.get(why, "not_in_numbering_plan")
+            if note:
+                reason += "; " + note
             return _invalid(original, reason)
 
         e164 = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
@@ -223,6 +276,8 @@ class Checker:
                                 "range_type_unknown", ext)
         if has_vanity_letters(text):
             result.reason += "; letters_read_as_digits"
+        if several:
+            result.reason += "; first_of_several_numbers_in_cell"
         if note:
             result.reason += "; " + note
             result.confidence = min(result.confidence, CONF_GUESSED_PLUS)

@@ -45,7 +45,32 @@ def test_check_exit_1_when_any_invalid(capsys):
     assert code == 1
     assert [r["type"] for r in json.loads(out)] == ["mobile", "invalid"]     # piped output is JSON
     code, out, _ = run(capsys, "check", "banana")
+    assert code == 1 and json.loads(out)["reason"] == "not_a_number"          # a single piped result is an object
+
+
+def test_check_text_output_on_a_terminal(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    code, out, _ = run(capsys, "check", "banana")
     assert code == 1 and "banana: invalid [libphonenumber: not_a_number]" in out
+
+
+@pytest.mark.parametrize("region", ["USA", "zz", "England"])
+def test_unknown_region_exits_2(capsys, tmp_path, region):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["check", "-r", region, "07400 123456"])
+    assert exc.value.code == 2 and "two-letter" in capsys.readouterr().err
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["csv", src, "-r", region])
+    assert exc.value.code == 2
+    assert not (tmp_path / "l_openline" / "checked.csv").exists()
+
+
+def test_region_uk_means_gb_and_none_means_no_default(capsys):
+    code, out, _ = run(capsys, "check", "-r", "UK", "07400 123456")
+    assert code == 0 and json.loads(out)["country"] == "GB"
+    code, out, _ = run(capsys, "check", "-r", "none", "447400123456")
+    assert code == 0 and json.loads(out)["reason"] == "mobile_range; assumed_missing_plus"
 
 
 def test_check_json_single_is_object_many_is_list(capsys):
@@ -304,6 +329,9 @@ def test_csv_malformed_file_exits_2_without_a_traceback(tmp_path, capsys):
     ("@SUM(1)", True),
     ("+cmd|' /C calc'!A0", True),
     ("-2+3+cmd", True),
+    ("-2+3", True),
+    ("+1+1", True),
+    ("-2.50", False),
     ("\tTAB", True),
     ("+1 907 202 1234", False),
     ("-5", False),
@@ -392,11 +420,31 @@ def test_update_data_accepts_a_full_size_table(tmp_path, capsys, monkeypatch):
     assert code == 0 and "800 prefixes" in out and target.exists()
 
 
+def full_table_copy(tmp_path, built, name="user.txt.gz"):
+    """The bundled table with another build date: big enough to count as a full table."""
+    from importlib import resources
+    raw = gzip.decompress(resources.files("openline.data").joinpath("nanp_blocks.txt.gz").read_bytes()).decode()
+    lines = raw.split("\n")
+    lines[1] = f"#built\t{built}"
+    path = tmp_path / name
+    with gzip.open(path, "wb") as fh:
+        fh.write("\n".join(lines).encode())
+    return str(path)
+
+
 def test_newer_user_data_file_is_preferred_over_bundled(tmp_path, monkeypatch):
+    path = full_table_copy(tmp_path, "2099-01-01")
+    monkeypatch.setattr(nanp, "USER_DATA", path)
+    t = nanp.BlockTable().load()
+    assert t.path == path and t.built == "2099-01-01" and len(t.prefixes) > 100_000
+
+
+def test_tiny_user_data_file_never_replaces_the_full_table(tmp_path, monkeypatch):
+    # newer date, but only a handful of prefixes: a partial or broken file
     path = make_table(tmp_path, built="2099-01-01", name="user.txt.gz").path
     monkeypatch.setattr(nanp, "USER_DATA", path)
     t = nanp.BlockTable().load()
-    assert t.path == path and len(t.prefixes) == 8
+    assert t.path == "bundled" and len(t.prefixes) > 100_000
 
 
 def test_older_user_data_file_does_not_shadow_newer_bundled(tmp_path, monkeypatch):
@@ -419,6 +467,9 @@ def test_partial_rebuild_cannot_replace_the_full_table(tmp_path, capsys):
     assert not os.path.exists(nanp.USER_DATA)
     code, _, err = run(capsys, "update-data", "--npa", "212")
     assert code == 2 and "--rebuild" in err
+    # pointing -o at the real table path is the same thing and is refused too
+    code, _, err = run(capsys, "update-data", "--rebuild", "--npa", "212", "-o", nanp.USER_DATA)
+    assert code == 2 and not os.path.exists(nanp.USER_DATA)
 
 
 def test_partial_rebuild_with_explicit_output(tmp_path, capsys, monkeypatch):

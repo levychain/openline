@@ -1,0 +1,42 @@
+name: data
+# Rebuild the US/Canada block table from the public sources once a month, check it, and push it
+# to a branch for review. Nothing lands on main without a person merging it.
+# About 460 polite requests to localcallingguide.com plus the NANPA and CNAC files; ~40 minutes.
+on:
+  schedule:
+    - cron: "17 6 3 * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[mcp,dev]"
+      - name: Rebuild the table
+        run: python -m openline.build_data --cache "$RUNNER_TEMP/nanp-cache"
+      - name: The new table must pass the tests and the eval floors
+        run: |
+          pytest -q
+          python evals/run_eval.py --check
+      - name: Push to a branch and open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- src/openline/data/nanp_blocks.txt.gz; then echo "no change"; exit 0; fi
+          branch="data-refresh-$(date +%Y-%m)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add src/openline/data/nanp_blocks.txt.gz
+          git commit -m "data: refresh the US/Canada block table ($(date +%Y-%m-%d))"
+          git push --force origin "$branch"
+          gh pr create --title "Refresh the US/Canada block table" \
+            --body "Monthly rebuild from the public sources. Tests and eval floors passed on this table." \
+            --base main --head "$branch" || echo "Branch pushed; open the pull request by hand."

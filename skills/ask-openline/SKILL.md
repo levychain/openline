@@ -50,7 +50,7 @@ Nobody can tell from the digits alone whether a US number was ported. A live loo
 
 **Why is a Mexican (or other) number `unknown`?** Some countries stopped separating mobile and landline ranges. libphonenumber reports "fixed line or mobile" and openline passes that on as `unknown` instead of guessing.
 
-**How old is the data?** `openline info`. Refresh with `openline update-data` (downloads the newest table from the openline repository) or `openline update-data --rebuild` (rebuilds it from the public sources, about 40 minutes, be polite and don't run it often).
+**How old is the data?** `openline info`. Refresh with `openline update-data` (downloads the table from the openline repository, which is rebuilt monthly). If `openline info` still shows an old date after that, `openline update-data --rebuild` rebuilds it from the public sources on the user's machine (about 40 minutes; be polite and don't run it often).
 
 **How accurate is it?** Point to `evals/report.md` in the repository. It measures agreement with public ground truth for original assignments. It cannot measure ported numbers, and says so.
 

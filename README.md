@@ -45,7 +45,7 @@ Every result is one of seven:
 | `unknown` | The data can't say. Never a guess |
 | `invalid` | Not usable as written: wrong length, not a number, damaged by a spreadsheet, or a US/Canada prefix no carrier holds |
 
-Each one comes with `e164`, `country`, `carrier` (the original one, where known), `source`, a `confidence` between 0 and 1, and a `reason`. For +1 numbers, a mobile, landline or VoIP answer never gets a confidence above 0.85. The confidence numbers are stated priors, not measurements.
+Each one comes with `e164`, `country`, `carrier` (the original one, where known), `source`, a `confidence` between 0 and 1, and a `reason`. In free mode, a mobile, landline or VoIP answer for a +1 number never gets a confidence above 0.85. The confidence numbers are stated priors, not measurements.
 
 ```
 $ openline check "+44 7400 123456" "(202) 456-1111" "907-201-1234" "212-555-0123"
@@ -55,7 +55,7 @@ $ openline check "+44 7400 123456" "(202) 456-1111" "907-201-1234" "212-555-0123
 +12125550123: invalid [nanp_block: prefix_not_assigned]
 ```
 
-(That is the terminal view. When the output is piped, as it is for an agent, `check` prints JSON with every field.)
+(That is the terminal view. When the output is piped, as it is for an agent, `check` prints JSON with every field. The last line depends on the bundled data being under 60 days old; on older data it reads `unknown`.)
 
 For a list:
 
@@ -69,7 +69,7 @@ That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `la
 
 In the US, the rules for calling and texting treat mobiles and landlines differently, and a text sent to a landline goes nowhere. So before a campaign you sort the list. Lookup services charge for every number, and most of what they tell you is public: which carrier a block of numbers was handed to is published by the numbering administrators.
 
-openline bundles that public data and does the sorting offline, in seconds, for any size of list. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only those numbers to Twilio with your own key, so you pay for the uncertain part and nothing else.
+openline bundles that public data and does the sorting offline, at tens of thousands of rows a second. It reads the whole file into memory, so a list of a few million rows wants a few gigabytes of RAM. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only those numbers to Twilio with your own key, so you pay for the uncertain part and nothing else.
 
 The skills teach your agent to keep that line clear: `unknown` is never folded into mobile or landline, and US answers are never reported as confirmed.
 

@@ -23,7 +23,9 @@ openline selftest                                      # end-to-end check, offli
 openline mcp                                           # MCP server over stdio
 ```
 
-`check` exits 0 when every number is valid, 1 when any is invalid, 2 on a usage error. With more than one number and piped output it prints JSON.
+`check` exits 0 when every number is valid, 1 when any is invalid, 2 on a usage error. On a terminal it prints one line per number. When the output is piped it prints JSON: an object for one number, a list for several.
+
+`-r` takes a two-letter country (`UK` works for `GB`), or `none` when every number carries its country code. An unknown code is an error, not a silent pile of invalid numbers.
 
 `csv` finds the phone column from the header (`phone`, `mobile`, `cell`, `tel`...) and checks that the cells look like phone numbers. If it can't tell, it stops and asks for `-c NAME` or `-c 2` (position). It reads UTF-8, UTF-16 and Windows-1252, and comma, semicolon or tab separated files. It keeps every row and every cell (cells past the last header go into `extra_1`, `extra_2`...) and adds `phone_e164`, `phone_valid`, `phone_country`, `phone_type`, `phone_carrier`, `phone_source`, `phone_confidence`, `phone_reason`. Every row lands in exactly one of the four split files. `other.csv` holds `voip`, `toll_free`, `premium` and `unknown`. It never writes on top of the input file. Cells that a spreadsheet would run as a formula get a leading `'` in the new files.
 
@@ -53,7 +55,7 @@ uk.check("07400 123456").to_dict()
 
 | variable | meaning |
 | --- | --- |
-| `OPENLINE_REGION` | default country for numbers with no country code (default `US`) |
+| `OPENLINE_REGION` | default country for numbers with no country code (default `US`; `none` for no default) |
 | `OPENLINE_DATA_URL` | where `update-data` downloads from |
 | `OPENLINE_EXACT=1` | MCP server only: turn on exact mode (also needs the Twilio variables) |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | your own Twilio key, used only with `--exact` / `OPENLINE_EXACT=1` |

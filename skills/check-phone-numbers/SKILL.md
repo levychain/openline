@@ -15,7 +15,7 @@ openline check "+1 202 456 1111" "+44 7400 123456" --json
 
 If `openline` isn't installed: `curl -fsSL https://raw.githubusercontent.com/levychain/openline/main/install.sh | sh`.
 
-Numbers without a country code are read as US numbers. Pass `-r GB` (or `default_region` in the MCP tools) for another country.
+Numbers without a country code are read as US numbers. Pass `-r GB` (or `default_region` in the MCP tools) for another country. It must be a two-letter country code.
 
 ## Read the answer
 
@@ -33,7 +33,7 @@ Numbers without a country code are read as US numbers. Pass `-r GB` (or `default
 
 `source` tells you how far to trust it:
 
-- **`libphonenumber`**: outside the US and Canada, countries give mobile and landline their own number ranges. The answer is as reliable as the numbering plan itself. `confidence` 0.95.
+- **`libphonenumber`**: outside the US and Canada, countries give mobile and landline their own number ranges. The answer is as reliable as the numbering plan itself. `confidence` is 0.95 for mobile, landline and VoIP, and 0.99 for toll-free and premium.
 - **`nanp_block`**: the US and Canada share area codes between mobile and landline, so openline looks up which company the number's block of 1,000 was first given to. That is the *original* line type. For mobile, landline and VoIP answers `confidence` is 0.6 to 0.85 and never higher, because people port numbers: a landline number can now ring a mobile, and a mobile number can now belong to an app.
 - **`libphonenumber` with a reason ending `_range_nanp`**: a Caribbean or Pacific +1 country (Jamaica, Bahamas, Guam...). Confidence 0.8. Same caution as a US answer.
 - **`user_lookup`**: a live lookup with the user's own Twilio key. Only when they asked for exact mode.
@@ -46,6 +46,7 @@ The confidence numbers are stated priors, not measured accuracy.
 - US and Canada: always name the limit. "202-456-1111 was first assigned to a Verizon landline block, so it's most likely a landline. If it was ported to a mobile since, this free data can't see it."
 - `unknown`: say why, from `reason`, and don't pick a side. A few countries (Mexico, for one) no longer separate mobile and landline ranges at all.
 - `invalid`: give the reason in plain words ("too short", "no carrier holds the 555-01 prefix", "Excel rounded the digits away").
-- If `reason` contains `letters_read_as_digits` or `assumed_missing_plus`, tell the user: openline had to interpret the input, and it may have read it wrong.
+- If `reason` contains `letters_read_as_digits`, `first_of_several_numbers_in_cell` or `assumed_missing_plus`, tell the user: openline had to interpret the input, and it may have read it wrong.
+- If `reason` contains `valid_with_a_plus_as_XX`, the digits don't work in the default country but would be a number in country XX. Ask the user which they meant. Don't assume.
 - A valid number is not proof the line is in service. openline never calls or texts.
 - Don't give legal advice on whether the user may call or text a number.

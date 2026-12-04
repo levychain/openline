@@ -50,7 +50,9 @@ openline update-data             # the newest table from the openline repository
 openline update-data --rebuild   # rebuild from the three sources above
 ```
 
-A rebuild makes about 460 requests, one at a time with a pause, and takes around 40 minutes. Downloads are cached in `~/.cache/openline/nanp`. Please don't run it more than you need to: the main source is run by volunteers. Any new file is checked (format, at least 100,000 prefixes) before it replaces the old one. The updated table is saved in `~/.config/openline/` and takes priority over the bundled one.
+A rebuild makes about 460 requests, one at a time with a pause, and takes around 40 minutes. Downloads are cached in `~/.cache/openline/nanp`. Please don't run it more than you need to: the main source is run by volunteers. Any new file is checked (format, at least 100,000 prefixes) before it replaces the old one. The updated table is saved in `~/.config/openline/`. At load time openline uses whichever of the two is newer, the saved one or the bundled one.
+
+The repository rebuilds the bundled table once a month (`.github/workflows/data.yml`) and pushes it to a branch for a person to review and merge.
 
 ## What openline does not use
 

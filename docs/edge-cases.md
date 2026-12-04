@@ -5,7 +5,7 @@ What openline handles, how, and what it can't do. If something here surprises yo
 ## The limits, first
 
 1. **Ported numbers (US, Canada).** The free data shows who a block of numbers was first assigned to. People keep their number when they move from a landline to a mobile, from a mobile to an internet phone app, or between carriers. openline can't see any of that. A "landline" answer means "first issued by a landline company". No free, public list of ported numbers exists, so nobody can fix or even measure this for free. Exact mode (your own Twilio key) is the only way around it.
-2. **In service or not.** openline never dials. `valid` means the number fits the numbering plan and, in the US and Canada, sits in a block a carrier holds. The line itself may be disconnected or never handed to a customer.
+2. **In service or not.** openline never dials. `valid` means the number fits the numbering plan and isn't in a US/Canada prefix known to be unassigned. The line itself may be disconnected or never handed to a customer.
 3. **Who has the number now.** Numbers get reassigned to new people. openline says nothing about the subscriber. (The FCC's Reassigned Numbers Database is a separate, paid service.)
 4. **VoIP is a judgement call.** In the US, `voip` means the block belongs to a wholesaler that mostly feeds internet phone services (Bandwidth, Onvoy, Telnyx and others on a hand-kept list in `src/openline/nanp.py`). Some of those numbers ring a mobile-brand phone, and some VoIP numbers sit in blocks held by carriers that aren't on the list.
 5. **Countries that mix ranges.** In a few countries libphonenumber can't separate mobile from landline (Mexico and Chile are the big ones), and some other countries have a few mixed ranges. openline answers `unknown` there. The list is in `evals/report.md`.
@@ -37,7 +37,8 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | **The source and the official reports disagree** on who holds a prefix. | The agreement rate is measured at build time and written into the table header (`openline info`). A test (`tests/test_data.py`) fails if it drops under 97%. |
 | **The official block-level report** exists only behind an interactive, CAPTCHA-protected page. | Not used. Block-level holders rest on localcallingguide.com alone. Prefix-level holders are cross-checked. |
 | **The source goes away or changes format.** | `update-data` refuses any file that doesn't parse or has under 100,000 prefixes, and keeps the old table. The bundled table keeps working, getting older. |
-| **A test rebuild of a few area codes** (`update-data --rebuild --npa 212`). | Refused unless you give `-o FILE`. A partial table is never installed as your table. |
+| **A test rebuild of a few area codes** (`update-data --rebuild --npa 212`). | Refused unless you give `-o FILE` somewhere other than your table. A partial table is never installed, and a downloaded table far smaller than a full one is ignored at load time. |
+| **The bundled table gets old.** | A monthly job in the repository (`.github/workflows/data.yml`) rebuilds it and pushes it to a branch for review. `openline update-data` fetches whatever the repository's main branch has. If that is still old, `--rebuild` builds a fresh one on your machine. After 60 days without a refresh, "nobody holds this prefix" answers turn from `invalid` to `unknown`; everything else keeps working. |
 | **An old downloaded table and a newer bundled one** (after upgrading openline). | The newer of the two is used, by build date. |
 | **Area codes that are not geographic.** 800/888/877/866/855/844/833 toll-free, 900 premium, 5XX personal numbers. | Answered by libphonenumber's ranges, never by the block table. 5XX gives `unknown` (`personal_number_range`). |
 | **Caribbean and Pacific +1 countries** (Jamaica, Bahamas, Guam...). | libphonenumber separates mobile and landline for many of them. Those answers get confidence 0.8, not 0.95, and a reason ending `_range_nanp`: same numbering plan, same blind spot for ported numbers. Where libphonenumber doesn't separate them, the block table is used if it has the area code. |
@@ -50,17 +51,19 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | `(907) 202-1234`, `907.202.1234`, `1-907-202-1234`, `+1 907 202 1234` | All the same number. |
 | `07400 123456` with `-r GB` | UK mobile. Without `-r` it is read as a US number and comes back `invalid`. If a whole list is invalid, the region is probably wrong. |
 | `0044 7400 123456`, `011 44 7400 123456` | Understood from any default region. |
-| `447400123456` (plus sign lost) | Accepted when it isn't a valid number in the default region but is a valid international number. The reason gets `assumed_missing_plus` and confidence is capped at 0.7. |
-| `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…` | The label word is removed, then the number is checked. |
+| `447400123456` (plus sign lost) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. |
+| A US number with a digit too many or too few | `invalid` (`too_long`, `too_short`). Never reinterpreted as another country. |
+| `-r UK`, `-r USA`, `-r zz` | `UK` is read as `GB`. Anything that isn't a two-letter country code (or `none`) stops with exit code 2. |
+| `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…`, `907-202-1234 Joe`, `Call 907-202-1234` | Words standing apart from the digits are removed, then the number is checked. |
 | `907-202-1234 x12`, `ext. 345`, `;ext=9` | The extension is returned separately and not part of `e164`. |
 | `12125550123.0` | The `.0` is dropped. |
 | `1.9072021234E+10` | Expanded: every digit is still there. |
 | `1.21E+10`, `4.47911E+11` | `invalid`, reason `excel_scientific_notation_lost_digits`. Excel rounded the number away. Re-export the column as text. |
 | `'+1 907…`, `="+1907…"`, `tel:+1-907…` | Wrappers stripped. |
 | Empty cell, `N/A`, `NULL`, `#REF!`, an email address, words | `invalid`, reason `empty` or `not_a_number`. The row is kept. |
-| Two numbers in one cell (`555-1234 / 555-5678`) | Not split. Usually `invalid` (`too_long`). |
+| Several numbers in one cell (`907-202-1234 / 907-200-9999`, `a, b`, `a or b`) | The first one is checked and the reason gets `first_of_several_numbers_in_cell`. The others are not checked: split the column if you need them. |
 | Vanity numbers (`1-800-FLOWERS`) | Letters are read as keypad digits, then checked. The reason gets `letters_read_as_digits`. |
-| Other text mixed into the cell (`202 HOME NOW`, `call after 5`) | Usually `invalid`. If the letters happen to make a valid number, the `letters_read_as_digits` flag is the warning. |
+| Letters that leave no full number without them (`202 HOME NOW`) | Read as keypad digits, usually `invalid`. If they happen to make a valid number, the `letters_read_as_digits` flag is the warning. |
 | Short codes and emergency numbers (`911`, `311`, 5-digit SMS codes) | `invalid`. They aren't phone numbers in the numbering plan sense. |
 | The same number many times | Checked once, every row kept. openline doesn't dedupe your list. |
 | CSV with a BOM, UTF-16, Windows-1252, semicolons or tabs | Read. Output is always UTF-8, comma separated. |
@@ -71,6 +74,7 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | A header that sounds like a phone but isn't (`account_number`, `Hotel`), or a phone column with no numbers in it | Not picked. A column is used only if its header names a phone and at least half its cells look like phone numbers. Otherwise openline stops and asks for `-c`. |
 | The input file is named `checked.csv` (or `mobile.csv`...) and `-o` points at its own folder | Refused: openline never writes on top of its input. |
 | A cell bigger than a megabyte, or a file that isn't really CSV | Read, or refused with a message. No crash. |
+| A very large file | The whole file is read into memory (roughly 1.5 KB per row). 200,000 rows took about 300 MB and 8 seconds. |
 | A cell in your file that starts with `=` or `@`, or with `+`/`-` followed by something that isn't a plain number | Written to the new files with a leading `'`, so a spreadsheet won't run it as a formula. Phone numbers like `+1 907…` are left alone. Your original file is not changed. |
 | A carrier name in the data that starts with `=` or `@` | Same treatment. |
 

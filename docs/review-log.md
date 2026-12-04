@@ -31,3 +31,26 @@ Must-fix items and what was done:
 Should-fix items addressed: formula injection in passed-through cells; huge cells; labels like "(fax)" read as digits, and a flag when letters are converted; lower confidence when a missing plus was assumed; exact mode now looks each number up once and stops after three failures; the environment variable that could redirect the Twilio key was removed; a newer bundled table now beats an older downloaded one; wording fixes in the docs and report; regulator named for each numbering-plan row.
 
 Left open, and listed in docs/edge-cases.md: installs and data updates follow the main branch with no pinned version or checksum.
+
+## Round 2 (2026-12-04): FAIL
+
+A fresh critic, told not to trust the round-1 fixes. It confirmed all ten.
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 6 |
+| honesty of claims | 7 |
+| eval method | 8 |
+| tests | 7 |
+| privacy and safety | 8 |
+
+Must-fix:
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A US number with one digit too many (`202-456-11112`) was read as a foreign number with a missing plus and filed as a landline. About 20% of random US typos did this | With a default country openline no longer guesses: the number is `invalid` and the reason says what it would be with a plus. The guess is only made with `-r none`. Tests include 3,000 random typos |
+
+Should-fix items addressed: unknown region codes are refused (`UK` maps to `GB`); piped `check` output is always JSON; a monthly workflow rebuilds the data to a branch for review; the paging and MetroPCS eval rows are marked circular and the headline shows the score without them; "upper bound" reworded; the definition of `valid` corrected; Caribbean answers described correctly in the skill; confidence claims limited to free mode; a downloaded table far smaller than a full one is ignored, and `--npa` can't write to the table path; names and several numbers in a cell are handled and flagged; `-2+3` is escaped; the README says the file is read into memory.
+
+Left open: no checksum on installs and data downloads (listed in docs/edge-cases.md). The monthly data workflow has not been run yet.

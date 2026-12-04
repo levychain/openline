@@ -44,6 +44,9 @@ WIRELESS_NAME = re.compile(
 PAGER_NAME = re.compile(r"\bSPOK\b|PAGING|PAGER|BEEPER|\bMESSAGING\b|ARCH WIRELESS|METROCALL|USA MOBILITY")
 
 
+MIN_FULL_TABLE_BYTES = 500_000    # a full table is about 1.8 MB; anything far smaller is partial or broken
+
+
 def peek_built(fh) -> str:
     """Read just the build date from the top of a table file."""
     with gzip.GzipFile(fileobj=fh) as gz:
@@ -86,7 +89,7 @@ class BlockTable:
                     mine = peek_built(fh)
             except (OSError, EOFError, ValueError):
                 shipped, mine = "", ""
-            if mine and mine >= shipped:
+            if mine and mine >= shipped and os.path.getsize(USER_DATA) > MIN_FULL_TABLE_BYTES:
                 self.path = USER_DATA
                 return open(USER_DATA, "rb")
         self.path = "bundled"

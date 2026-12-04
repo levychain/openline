@@ -27,7 +27,8 @@ UK_LAND = "+442079460958"
     ("011 44 7911 123456", "US", UK_MOBILE),
     ("011 44 7911 123456", "GB", UK_MOBILE),
     ("0044 7911 123456", None, UK_MOBILE),
-    ("447911123456", "US", UK_MOBILE),
+    ("447911123456", "none", UK_MOBILE),
+    ("07911 123456", "UK", UK_MOBILE),
     ("  +44 7911 123456  ", "US", UK_MOBILE),
     ("'+447911123456", "US", UK_MOBILE),
     ('="+447911123456"', "US", UK_MOBILE),
@@ -122,10 +123,42 @@ def test_no_country_code_and_no_region():
     assert r.type == "invalid" and r.reason == "missing_country_code"
 
 
-def test_missing_plus_is_flagged_and_less_sure(checker):
-    r = checker.check("447911123456")
+def test_missing_plus_is_only_assumed_when_there_is_no_default_country(checker):
+    r = Checker("none", table=checker.table).check("447911123456")
     assert r.type == "mobile" and r.reason.endswith("assumed_missing_plus")
     assert r.confidence == 0.7 < checker.check("+447911123456").confidence
+    # with a default country the same digits are not guessed at: they could be a typo
+    r = checker.check("447911123456")
+    assert (r.valid, r.type, r.reason) == (False, "invalid", "too_long; valid_with_a_plus_as_GG")
+
+
+@pytest.mark.parametrize("typo", ["202-456-11112", "(617) 555-12349", "312-555-12345", "9072021234 5", "19072021234 99",
+                                  "907 202 12345", "(907) 202-1234-5"])
+def test_a_us_number_with_an_extra_digit_never_becomes_a_foreign_number(checker, typo):
+    r = checker.check(typo)
+    assert (r.valid, r.type, r.e164) == (False, "invalid", None), r
+
+
+def test_random_us_typos_never_become_foreign_numbers(checker):
+    import random
+    rng = random.Random(7)
+    for _ in range(3000):
+        raw = f"({rng.randrange(200, 999)}) {rng.randrange(200, 999)}-{rng.randrange(100000):05d}"
+        r = checker.check(raw)
+        assert r.type == "invalid" and not r.valid, (raw, r)
+
+
+@pytest.mark.parametrize("bad", ["USA", "zz", "England", "1", "U"])
+def test_unknown_region_is_refused(bad):
+    with pytest.raises(ValueError, match="two-letter"):
+        Checker(bad)
+    with pytest.raises(ValueError):
+        Checker("US").check("07911 123456", region=bad)
+
+
+@pytest.mark.parametrize("region,expect", [("uk", "GB"), ("gb", "GB"), (" us ", "US"), ("none", None), ("", None), (None, None)])
+def test_region_spellings(region, expect):
+    assert Checker(region).default_region == expect
 
 
 def test_default_region_wins_over_missing_plus_guess(checker):
@@ -395,8 +428,33 @@ def test_short_codes_are_invalid(checker, raw):
     assert checker.check(raw).type == "invalid"
 
 
-def test_two_numbers_in_one_cell_are_not_split(checker):
-    assert checker.check("907-202-1234 / 907-200-9999").type == "invalid"
+@pytest.mark.parametrize("raw", ["907-202-1234 / 907-200-9999", "907 202 1234, 907 200 9999", "907-202-1234; 9072009999",
+                                 "+1 907 202 1234 or +1 907 200 9999", "907-202-1234 | 907-200-9999"])
+def test_several_numbers_in_one_cell_uses_the_first_and_says_so(checker, raw):
+    r = checker.check(raw)
+    assert (r.e164, r.type) == ("+19072021234", "mobile")
+    assert r.reason.endswith("first_of_several_numbers_in_cell")
+
+
+@pytest.mark.parametrize("raw", ["907-202-1234 Joe", "Call 907-202-1234", "Joe Smith 907.202.1234 (cell)", "907-202-1234 - mom",
+                                 "ask for Dana: 907 202 1234"])
+def test_names_and_words_around_a_number_are_ignored(checker, raw):
+    r = checker.check(raw)
+    assert (r.e164, r.type) == ("+19072021234", "mobile")
+    assert "letters_read_as_digits" not in r.reason
+
+
+@pytest.mark.parametrize("raw,ext", [("office 907-202-1234 x22", "22"), ("Joe 907-202-1234 ext 5", "5"),
+                                     ("+1 907 202 1234;ext=9", "9"), ("907-202-1234 extension 7", "7")])
+def test_extension_markers_are_not_flagged_as_letters(checker, raw, ext):
+    r = checker.check(raw)
+    assert (r.e164, r.extension) == ("+19072021234", ext)
+    assert "letters_read_as_digits" not in r.reason
+
+
+def test_spaced_vanity_number_keeps_its_letters(checker):
+    r = checker.check("1 800 FLOWERS")
+    assert r.e164 == "+18003569377" and "letters_read_as_digits" in r.reason
 
 
 def test_paging_company_filed_as_competitive_is_still_unknown(tmp_path):

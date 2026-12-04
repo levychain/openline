@@ -13,6 +13,7 @@ These are **agreement rates on original assignment**, not real-world accuracy. R
 | part | numbers | agreement with the labels | what the labels are |
 | --- | ---: | ---: | --- |
 | US / Canada: mobile vs landline vs VoIP (`nanp_official`) | 13,071 | 0.995 | Official holder of the prefix + a hand-made list of what ~40 large, unambiguous carriers are |
+| The same, leaving out every row whose label and classifier both rest on a company-name list (VoIP, paging, MetroPCS) | 11,979 | 0.995 | Official holder + hand label, mobile and landline only |
 | Rest of the world (`intl_plan`) | 1,920 | 0.957 | National numbering plans for 21 countries, coded by hand |
 | Published switchboards (`published`) | 16 | 0.938 | Numbers printed on the institution's own page |
 
@@ -26,8 +27,8 @@ The table has 2,211,427 assigned thousands blocks. The eval can only score a blo
 | `landline` 0.75 (incumbent) | 27.0% | 20.1% | 13.6% | against official holder + hand label |
 | `voip` 0.7 (internet-phone wholesaler) | 18.9% | 13.8% | 1.0% | circular: the eval's VoIP list and the classifier's were written by the same author |
 | `landline` 0.6 (other competitive carrier) | 16.3% | 0.1% | 0.0% | **not scored**: no independent label exists for these carriers |
-| `mobile` 0.75 (mobile carrier by name) | 2.5% | 2.5% | 0.4% | mostly MetroPCS, which the eval labels mobile; pooled prefixes are not scored |
-| `unknown` (paging company) | 1.3% | 1.3% | 1.3% | against hand label (`unknown`) |
+| `mobile` 0.75 (mobile carrier by name) | 2.5% | 2.5% | 0.4% | circular: mostly MetroPCS, matched by name on both sides |
+| `unknown` (paging company) | 1.3% | 1.3% | 1.3% | circular: both the label and the classifier match paging-company names |
 | `unknown` (company of unknown kind) | 0.0% | 0.0% | 0.0% | not scored |
 
 On top of these, 113,823 thousands blocks in pooled prefixes have no holder in the table. openline answers `unknown` for numbers in them (reason `block_not_assigned_unverified`). Nothing here scores that.
@@ -204,11 +205,11 @@ In 3 countries or territories outside +1, libphonenumber's example mobile number
 
 ## What this eval cannot measure
 
-1. **Ported numbers.** In the US and Canada a person can move a landline number to a mobile carrier, or a mobile number to an internet phone service. openline's free data shows only who the block was first assigned to. There is no free, public list of ported numbers to score against, so the size of this error is unknown. The scores above are an upper bound on real-world accuracy for US and Canadian numbers, not an estimate of it. Only a live lookup (exact mode, with the user's own Twilio key) sees ports.
+1. **Ported numbers.** In the US and Canada a person can move a landline number to a mobile carrier, or a mobile number to an internet phone service. openline's free data shows only who the block was first assigned to. There is no free, public list of ported numbers to score against, so the size of this error is unknown. Real-world accuracy for US and Canadian numbers is probably lower than the scores above, by an amount this eval cannot estimate. Only a live lookup (exact mode, with the user's own Twilio key) sees ports.
 1b. **Most of the US/Canada number space.** See the coverage table near the top: the score covers the share of blocks held by large labelled carriers in non-pooled prefixes. Blocks held by other competitive carriers, blocks in pooled prefixes, and empty blocks are not scored at all.
 2. **Pooled prefixes.** The official NANPA report names one holder per prefix. In pooled prefixes the ten thousands blocks can belong to different companies, and the official block-level report is not available as a public download. So `nanp_official` only uses non-pooled prefixes. Block-level answers in pooled prefixes rest on localcallingguide.com's data and are not scored here. Non-pooled prefixes skew older and more rural.
 3. **Companies we couldn't label.** Only prefixes held by companies in `evals/company_labels.py` are scored. Small and ambiguous carriers (cable companies, regional CLECs, companies that run both mobile and wireline under one name) are left out. openline is likely less accurate on them than on the big names scored here.
-4. **Whether the VoIP label is right in practice.** `voip` here means "the block belongs to a wholesaler that mostly serves internet phone services". The eval's VoIP list and the classifier's VoIP list were written by the same author, so that score mostly shows the two lists agree. Some of those numbers are used by mobile brands.
+4. **Whether the VoIP label is right in practice.** `voip` here means "the block belongs to a wholesaler that mostly serves internet phone services". The eval's VoIP list and the classifier's VoIP list were written by the same author, so that score mostly shows the two lists agree. Some of those numbers are used by mobile brands. The same is true of the paging-company rows and the MetroPCS rows: label and classifier both match on the company's name.
 5. **Whether a number is in service.** openline never calls or texts. A `valid` number can be disconnected.
 6. **Label independence.** The company labels are hand-made from public knowledge of who the companies are, and do not read the type column of openline's table. But the author saw the data while writing both, so this is not a blind test.
 7. **Confidence values.** The `confidence` field is a stated prior, not a calibrated probability. Nothing in this eval validates it.

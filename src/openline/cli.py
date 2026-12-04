@@ -32,7 +32,11 @@ def _checker(args) -> Checker:
         except LookupNotConfigured as exc:
             print(str(exc), file=sys.stderr)
             raise SystemExit(2)
-    return Checker(args.region, lookup=lookup)
+    try:
+        return Checker(args.region, lookup=lookup)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _line(r: LineResult) -> str:
@@ -45,7 +49,7 @@ def _line(r: LineResult) -> str:
 def cmd_check(args) -> int:
     checker = _checker(args)
     results = [checker.check(n) for n in args.numbers]
-    if args.json or not sys.stdout.isatty() and len(results) > 1:
+    if args.json or not sys.stdout.isatty():           # piped output (an agent, a script) is always JSON
         print(json.dumps([r.to_dict() for r in results] if len(results) > 1 else results[0].to_dict(), indent=2))
     else:
         for r in results:
@@ -88,7 +92,7 @@ def _read_csv(path: str) -> tuple[list[str], list[list[str]]]:
     return header, body
 
 
-_NUMBERISH = re.compile(r"^[\s+\d().\-]+$")
+_PLAIN_NUMBER = re.compile(r"^(?:\+[\d\s().\-]+|-\d+(?:[.,]\d+)?)$")   # +1 907 202 1234, -5, -2.50
 
 
 def _safe_cell(value):
@@ -100,7 +104,7 @@ def _safe_cell(value):
     if not isinstance(value, str) or not value:
         return value
     first = value[0]
-    if first in ("=", "@", "\t", "\r") or (first in "+-" and not _NUMBERISH.match(value)):
+    if first in ("=", "@", "\t", "\r") or (first in "+-" and not _PLAIN_NUMBER.match(value)):
         return "'" + value
     return value
 
@@ -238,7 +242,7 @@ def cmd_update_data(args) -> int:
     if args.npa and not args.rebuild:
         print("--npa only works with --rebuild.", file=sys.stderr)
         return 2
-    if args.npa and not args.output:
+    if args.npa and (not args.output or os.path.realpath(args.output) == os.path.realpath(USER_DATA)):
         print("A table with only some area codes would replace your full one and turn every other "
               "US/Canada number into `unknown`.\nWrite it somewhere else with -o FILE.", file=sys.stderr)
         return 2
@@ -285,7 +289,8 @@ def main(argv=None) -> int:
 
     def common(sp):
         sp.add_argument("-r", "--region", default=os.environ.get("OPENLINE_REGION", "US"),
-                        help="country to assume for numbers with no country code (default US; env OPENLINE_REGION)")
+                        help="country to assume for numbers with no country code (default US; env OPENLINE_REGION). "
+                             "'none' = every number carries its country code, with or without a plus")
         sp.add_argument("--exact", action="store_true",
                         help="also ask Twilio Lookup, with YOUR key (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN), about "
                              "US/Canada and unknown numbers. Sends those numbers to Twilio and Twilio bills you.")

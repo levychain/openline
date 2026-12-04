@@ -38,7 +38,7 @@ If `openline` isn't installed, run `curl -fsSL https://raw.githubusercontent.com
 openline csv leads.csv --json
 ```
 
-Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. Add `-c "Column Name"` if the phone column wasn't found. The output folder is `<file name>_openline/` next to the input.
+Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. If every number carries its country code but the plus signs are missing (`447400123456`), use `-r none`. Add `-c "Column Name"` if the phone column wasn't found. The output folder is `<file name>_openline/` next to the input.
 
 It is fast (tens of thousands of rows a second) and offline, so there's no need to sample first or run in the background.
 
@@ -54,8 +54,8 @@ How to read `phone_source`:
 
 | source | meaning |
 | --- | --- |
-| `libphonenumber` | The country gives mobile and landline separate ranges. The type is as good as the country's numbering plan. |
-| `nanp_block` | US, Canada or +1 Caribbean. The type is who the number's block of 1,000 was first assigned to. A number ported since then keeps its old type here. |
+| `libphonenumber` | The country gives mobile and landline separate ranges. The type is as good as the country's numbering plan. Exception: a reason ending `_range_nanp` is a Caribbean or Pacific +1 country (Jamaica, Bahamas, Guam...), confidence 0.8, and needs the same caution as a US answer. |
+| `nanp_block` | US or Canada. The type is who the number's block of 1,000 was first assigned to. A number ported since then keeps its old type here. |
 | `user_lookup` | A live answer from Twilio, paid for with the user's own key (only with `--exact`). |
 
 `invalid` means the number isn't usable as written: wrong length, not a number, damaged by a spreadsheet, or a US/Canada prefix no carrier holds. openline never dials, so a valid number may still be disconnected. Tell the user to look through `invalid.csv` before deleting anything: a wrong `-r` country makes good numbers look invalid.
@@ -74,4 +74,5 @@ If openline stops with "Couldn't tell which column holds the phone numbers", sho
 Then offer one next step, whichever fits:
 
 - If the user needs certainty for US or Canada (for example before texting a large list): exact mode uses their own Twilio key and costs them Twilio's per-lookup price. See the `ask-openline` skill. Never turn it on without the user asking for it.
-- If many rows are `invalid` with reason `too_short` or `invalid_country_code`: the list probably needs a different `-r` country.
+- If many rows are `invalid` with reason `too_short`, `too_long` or `not_in_numbering_plan`: the list probably needs a different `-r` country. A reason like `valid_with_a_plus_as_GB` says which.
+- If reasons include `first_of_several_numbers_in_cell`, `letters_read_as_digits` or `assumed_missing_plus`: tell the user how many, because openline had to interpret those cells.

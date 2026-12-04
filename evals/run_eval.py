@@ -193,6 +193,11 @@ def main(argv=None) -> int:
       "**It does not measure ported numbers**, and no free dataset can. See the last section before quoting any number here.")
     w("")
     paths, labelled, labelled_whole, empty = number_space(table)
+    # Rows where the eval's label and the classifier both come from matching the company's name:
+    # agreement there is close to automatic, so the headline also shows the score without them.
+    core = [(r["expected"], res.type) for r, res in results
+            if r["part"] == "nanp_official" and r["expected"] in ("mobile", "landline") and "METROPCS" not in r["basis"]]
+    core_agree = sum(1 for e, g in core if e == g) / len(core)
     total_blocks = sum(paths.values())
     scored_share = sum(labelled_whole.values()) / total_blocks
     w("## Headline")
@@ -205,6 +210,8 @@ def main(argv=None) -> int:
     w(f"| US / Canada: mobile vs landline vs VoIP (`nanp_official`) | {n_part['nanp_official']:,} | "
       f"{fmt(by_part['nanp_official'][2])} | Official holder of the prefix + a hand-made list of what ~40 large, "
       "unambiguous carriers are |")
+    w(f"| The same, leaving out every row whose label and classifier both rest on a company-name list "
+      f"(VoIP, paging, MetroPCS) | {len(core):,} | {fmt(core_agree)} | Official holder + hand label, mobile and landline only |")
     w(f"| Rest of the world (`intl_plan`) | {n_part['intl_plan']:,} | {fmt(by_part['intl_plan'][2])} | "
       "National numbering plans for 21 countries, coded by hand |")
     w(f"| Published switchboards (`published`) | {n_part['published']:,} | {fmt(by_part['published'][2])} | "
@@ -224,8 +231,8 @@ def main(argv=None) -> int:
         "original_assignment_incumbent_wireline": "against official holder + hand label",
         "original_assignment_voip_carrier": "circular: the eval's VoIP list and the classifier's were written by the same author",
         "original_assignment_competitive_wireline": "**not scored**: no independent label exists for these carriers",
-        "original_assignment_wireless_carrier_by_name": "mostly MetroPCS, which the eval labels mobile; pooled prefixes are not scored",
-        "paging_company_block": "against hand label (`unknown`)",
+        "original_assignment_wireless_carrier_by_name": "circular: mostly MetroPCS, matched by name on both sides",
+        "paging_company_block": "circular: both the label and the classifier match paging-company names",
         "company_type_unknown": "not scored",
     }
     label = {
@@ -330,7 +337,8 @@ def main(argv=None) -> int:
     w("1. **Ported numbers.** In the US and Canada a person can move a landline number to a mobile carrier, or a mobile "
       "number to an internet phone service. openline's free data shows only who the block was first assigned to. "
       "There is no free, public list of ported numbers to score against, so the size of this error is unknown. "
-      "The scores above are an upper bound on real-world accuracy for US and Canadian numbers, not an estimate of it. "
+      "Real-world accuracy for US and Canadian numbers is probably lower than the scores above, by an amount this "
+      "eval cannot estimate. "
       "Only a live lookup (exact mode, with the user's own Twilio key) sees ports.")
     w("1b. **Most of the US/Canada number space.** See the coverage table near the top: the score covers the share of "
       "blocks held by large labelled carriers in non-pooled prefixes. Blocks held by other competitive carriers, "
@@ -344,7 +352,8 @@ def main(argv=None) -> int:
       "one name) are left out. openline is likely less accurate on them than on the big names scored here.")
     w("4. **Whether the VoIP label is right in practice.** `voip` here means \"the block belongs to a wholesaler that mostly "
       "serves internet phone services\". The eval's VoIP list and the classifier's VoIP list were written by the same author, "
-      "so that score mostly shows the two lists agree. Some of those numbers are used by mobile brands.")
+      "so that score mostly shows the two lists agree. Some of those numbers are used by mobile brands. The same is true "
+      "of the paging-company rows and the MetroPCS rows: label and classifier both match on the company's name.")
     w("5. **Whether a number is in service.** openline never calls or texts. A `valid` number can be disconnected.")
     w("6. **Label independence.** The company labels are hand-made from public knowledge of who the companies are, "
       "and do not read the type column of openline's table. But the author saw the data while writing both, "

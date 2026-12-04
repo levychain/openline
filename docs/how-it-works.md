@@ -11,9 +11,11 @@ The input is cleaned first, because spreadsheets damage phone numbers:
 - `1.21E+10` is refused with `excel_scientific_notation_lost_digits`. Eight digits are gone and filling them with zeros would invent a number.
 - Quotes, `tel:` and `="..."` wrappers are stripped.
 
-Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood from any region. A full international number with the plus missing (`447400123456` in a US list) is accepted only if it isn't a valid number in the default region and is a valid international one. The reason gets `assumed_missing_plus` and the confidence is capped at 0.7, because the country was guessed.
+Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood from any region. A full international number with the plus missing (`447400123456`) is a hard case: in a US list it is far more likely a US number with a digit too many. So with a default region openline does not guess. The number is `invalid`, and the reason says what it would be with a plus (`too_long; valid_with_a_plus_as_GB`). If every number in a list carries its country code but no plus, pass `-r none`: then the digits are read as international, the reason gets `assumed_missing_plus`, and confidence is capped at 0.7.
 
-Words next to a number (`cell:`, `(fax)`, `home`, `Tel.`) are removed first. Any other letters are turned into digits the way a phone keypad does (`1-800-FLOWERS`), and the reason gets `letters_read_as_digits` so you can see it happened.
+The region must be a two-letter country code (`UK` is accepted for `GB`). Anything else stops with an error instead of quietly marking every number invalid.
+
+Words around a number (`cell:`, `(fax)`, `Call`, a name) are removed first. Letters joined to the number are turned into digits the way a phone keypad does (`1-800-FLOWERS`), and the reason gets `letters_read_as_digits` so you can see it happened. If a cell holds several numbers (`a / b`, `a, b`), the first is checked and the reason gets `first_of_several_numbers_in_cell`.
 
 Anything that doesn't fit a numbering plan is `invalid` with a reason: `too_short`, `too_long`, `invalid_country_code`, `not_in_numbering_plan`, `not_a_number`, `empty`.
 
@@ -74,4 +76,4 @@ Nothing in openline has a key built in, and there is no openline server. Either 
 
 ## What `valid` means
 
-`valid` is true when the number fits its country's numbering plan (and, in the US and Canada, sits in a block somebody holds). It does not mean the line is connected. Finding that out takes a call, a text or a paid lookup.
+`valid` is true when the number fits its country's numbering plan. It is false for US/Canada numbers in a prefix that the official reports show no carrier holds (`prefix_not_assigned`). Where openline can't tell whether a block is in use, the number stays `valid` with type `unknown`. Valid does not mean the line is connected. Finding that out takes a call, a text or a paid lookup.

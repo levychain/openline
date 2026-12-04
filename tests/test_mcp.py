@@ -98,3 +98,16 @@ def test_stdio_session_end_to_end():
     info = payload(r[5])
     assert info["exact_mode"] is False and info["prefixes"] > 0
     assert r[6]["result"].get("isError") is True
+
+
+def test_stdio_rejects_an_unknown_region():
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
+    r = rpc([init, {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+              "params": {"name": "check_number", "arguments": {"number": "07400 123456", "default_region": "zz"}}},
+             {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+              "params": {"name": "check_number", "arguments": {"number": "07400 123456", "default_region": "UK"}}}])
+    assert r[2]["result"].get("isError") is True
+    assert "two-letter" in json.dumps(r[2]["result"])
+    assert payload(r[3])["type"] == "mobile"
