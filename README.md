@@ -69,7 +69,7 @@ That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `la
 
 In the US, the rules for calling and texting treat mobiles and landlines differently, and a text sent to a landline goes nowhere. So before a campaign you sort the list. Lookup services charge for every number, and most of what they tell you is public: which carrier a block of numbers was handed to is published by the numbering administrators.
 
-openline bundles that public data and does the sorting offline, at tens of thousands of rows a second. It reads the whole file into memory, so a list of a few million rows wants a few gigabytes of RAM. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only the numbers the free data can't settle (US and Canada numbers, plus any `unknown`) to Twilio with your own key, so you pay for the uncertain part and nothing else.
+openline bundles that public data and does the sorting offline, at about 15,000 rows a second on a laptop. It reads the whole file into memory, so a list of a few million rows wants a few gigabytes of RAM. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only the numbers the free data can't settle (US and Canada numbers, plus any `unknown`) to Twilio with your own key, so you pay for the uncertain part and nothing else.
 
 The skills teach your agent to keep that line clear: `unknown` is never folded into mobile or landline, and US answers are never reported as confirmed.
 

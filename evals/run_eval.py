@@ -175,7 +175,8 @@ def main(argv=None) -> int:
         if r["expected"] != res.type and independent(r):
             key = (r["part"], r["expected"], res.type, res.reason.split(";")[0])
             misses[key] += 1
-            if len(examples[key]) < 2:
+            who = r["basis"].split(":", 1)[-1].split("(")[0].strip()[:40]
+            if len(examples[key]) < 3 and not any(who in e for e in examples[key]):     # one example per company
                 examples[key].append(f"`{r['number']}` ({r['basis'][:70]})")
     n_part = Counter(r["part"] for r in rows)
     mixed = mixed_countries()
@@ -211,8 +212,7 @@ def main(argv=None) -> int:
     w("| part | numbers | agreement with the labels | what the labels are |")
     w("| --- | ---: | ---: | --- |")
     w(f"| US / Canada: mobile vs landline vs VoIP (`nanp_official`) | {n_part['nanp_official']:,} | "
-      f"{fmt(by_part['nanp_official'][2])} | Official holder of the prefix + a hand-made list of what ~40 large, "
-      "unambiguous carriers are |")
+      f"{fmt(by_part['nanp_official'][2])} | Official holder of the prefix + a hand-made list of what the large, unambiguous carriers are (32 groups in `company_labels.py`) |")
     w(f"| The same, leaving out every row whose label and classifier both rest on a company-name list "
       f"(VoIP, paging, MetroPCS) | {len(core):,} | {fmt(core_agree)} | Official holder + hand label, mobile and landline only |")
     w(f"| Rest of the world (`intl_plan`) | {n_part['intl_plan']:,} | {fmt(by_part['intl_plan'][2])} | "

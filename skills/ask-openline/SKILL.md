@@ -38,7 +38,7 @@ If `openline` isn't on the PATH, use the full path the installer printed (usuall
 | --- | --- | --- |
 | Most countries outside the US and Canada | Number ranges from Google's libphonenumber | The range's type. Free, offline |
 | US, Canada, +1 Caribbean | Bundled table of who each block of 1,000 numbers was first assigned to | The **original** type. Misses ported numbers. Free, offline |
-| Any number, live | Twilio Lookup with the user's own key (`--exact`) | Port-aware. The user pays Twilio |
+| US/Canada and `unknown` numbers, live | Twilio Lookup with the user's own key (`--exact`). Numbers a country's ranges already settle are not sent | Port-aware. The user pays Twilio |
 
 Nobody can tell from the digits alone whether a US number was ported. A live lookup is the only way, and those cost money. openline will not pretend otherwise.
 

@@ -74,3 +74,22 @@ Both must-fix items were in the input-cleaning code added in round 2.
 | 2 | With `-r GB` or `-r JP`, a local `011…` number with a typo was read as "011 + another country" at 0.95 | A foreign dialling prefix is only tried when the default country's own numbers can't start with those digits. Fuzz tests for GB, JP and IT |
 
 Should-fix items addressed: vanity numbers containing label words or spaces; several numbers separated by a newline or tab; `--npa` with no area codes; download cache now expires after 7 days; README wording on what exact mode sends and on why the world misses happen; the "not possible to redirect" claim softened; the CI step renamed to what it does and the eval script now rejects unknown arguments; a downloaded table is checked by prefix count and date, not file size alone; unwritable output folder and hard-linked input; the MCP server no longer echoes huge inputs; extension-only cells; names with apostrophes.
+
+## Round 4 (2026-12-04): FAIL
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 7 |
+| honesty of claims | 8 |
+| eval method | 8 |
+| tests | 8 |
+| privacy and safety | 9 |
+
+Both round-3 must-fix items were confirmed fixed. Fuzzing across eight default countries found no input with words in it that came back valid without a flag.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | In countries whose own international prefix isn't `00` (Australia, Nigeria, Taiwan, Thailand), a local number typed with a doubled leading zero was read as "00 + another country" | Another country's dialling prefix is now only accepted where local numbers can't start with that digit at all (North America), or when there is no default country. A test mistypes example numbers for every region libphonenumber knows and checks that openline never lands in a different country than libphonenumber's own plain reading |
+
+Should-fix items addressed: exact mode keeps the notes about how a cell was read, and the guessed-plus cap; the speed claim now says about 15,000 rows a second; `.00` and currency signs are treated as prices; the "valid with a plus" hint is only given for bare digits; wording mismatches (32 carrier groups, what exact mode sends); the miss table shows one example per company; the table loader no longer juggles its lock.

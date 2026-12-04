@@ -597,3 +597,67 @@ def test_fuzz_us_typos_of_every_kind_stay_in_plus_one(checker):
             del d[k]
         r = checker.check("".join(d))
         assert r.e164 is None or r.e164.startswith("+1"), ("".join(d), r)
+
+
+# ---------------------------------------------------------------- review round 4
+
+@pytest.mark.parametrize("region,raw", [("NG", "00203 123 4567"), ("AU", "00498 962 246"), ("TW", "00912 345 678"),
+                                        ("TH", "0081 234 5678"), ("BR", "004316517")])
+def test_doubled_zero_is_not_another_countrys_prefix(table, region, raw):
+    r = Checker(region, table=table).check(raw)
+    assert r.country in (None, region), r
+
+
+def test_openline_never_reads_a_local_typo_as_another_country_in_any_region(table):
+    """Every region: mistype its example numbers (insert / double / delete a digit) and check that
+    openline never lands in a different country than libphonenumber's own plain reading would."""
+    import random
+    rng = random.Random(21)
+    for region in sorted(phonenumbers.SUPPORTED_REGIONS):
+        c = Checker(region, table=table)
+        for t in (T.MOBILE, T.FIXED_LINE):
+            ex = phonenumbers.example_number_for_type(region, t)
+            if ex is None:
+                continue
+            national = phonenumbers.format_number(ex, phonenumbers.PhoneNumberFormat.NATIONAL)
+            for _ in range(25):
+                d = list(national)
+                k = rng.randrange(len(d))
+                op = rng.choice("idz")
+                if op == "i":
+                    d.insert(k, rng.choice("0123456789"))
+                elif op == "d":
+                    d.insert(k, d[k])
+                else:
+                    d.insert(0, "0")
+                raw = "".join(d)
+                r = c.check(raw)
+                if r.country in (None, region):
+                    continue
+                try:      # a different country is only acceptable if libphonenumber alone reads it that way
+                    plain = phonenumbers.parse(raw, region)
+                    ok = phonenumbers.is_valid_number(plain) and phonenumbers.region_code_for_number(plain) == r.country
+                except phonenumbers.NumberParseException:
+                    ok = False
+                assert ok, (region, raw, r)
+
+
+def test_exact_mode_keeps_the_notes_about_how_the_cell_was_read(table):
+    look = lambda e: {"type": "mobile", "provider": "twilio"}
+    c = Checker("US", table=table, lookup=look)
+    assert c.check("Acct 9072001234").reason == "live_lookup_twilio; words_removed"
+    assert c.check("907-200-1234 / 907-202-1234").reason == "live_lookup_twilio; first_of_several_numbers_in_cell"
+    r = Checker("none", table=table, lookup=look).check("19072001234")
+    assert (r.reason, r.confidence) == ("live_lookup_twilio; assumed_missing_plus", 0.7)
+    assert c.check("907-200-1234").confidence == 0.98
+
+
+@pytest.mark.parametrize("raw", ["$907-202-1234", "877618408,38 €", "£402432130", "9072021234.00", "800734071.00", "¥9072021234"])
+def test_prices_are_not_phone_numbers(checker, raw):
+    assert checker.check(raw).type == "invalid"
+
+
+def test_plus_hint_only_for_bare_digits(checker):
+    assert checker.check("447911123456").reason == "too_long; valid_with_a_plus_as_GG"
+    assert checker.check("202-456-11112").reason == "too_long"
+    assert checker.check("(907) 202-12345").reason == "too_long"

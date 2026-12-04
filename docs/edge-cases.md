@@ -51,8 +51,10 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | --- | --- |
 | `(907) 202-1234`, `907.202.1234`, `1-907-202-1234`, `+1 907 202 1234` | All the same number. |
 | `07400 123456` with `-r GB` | UK mobile. Without `-r` it is read as a US number and comes back `invalid`. If a whole list is invalid, the region is probably wrong. |
-| `0044 7400 123456`, `011 44 7400 123456` | Read as international, unless the default country's own numbers can start with those digits. `011` is an area code in the UK, Italy, Japan and Brazil, so there a `011…` number is only ever read as a local one. |
-| `447400123456` (plus sign lost) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. |
+| `0044 7400 123456`, `011 44 7400 123456` in a US list | Read as international: no US number starts with 0. |
+| `00…` or `011…` with another default country | The country's own international prefix works (`00` in Europe, `0011` in Australia). Any other is left alone, because where local numbers start with 0 a `00…` is as likely a doubled zero, and `011` is an area code in the UK, Italy, Japan and Brazil. The number is then `invalid`, never another country's. Write such numbers with a `+`. |
+| A cell with a currency sign (`$202-456-1111`, `877618408,38 €`) or a price-style `.00` | `invalid`. It is a price, not a phone number. |
+| `447400123456` (plus sign lost, bare digits) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. |
 | A US number with a digit too many or too few | `invalid` (`too_long`, `too_short`). Never reinterpreted as another country. |
 | `-r UK`, `-r USA`, `-r zz` | `UK` is read as `GB`. Anything that isn't a two-letter country code (or `none`) stops with exit code 2. |
 | `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…` | The label is dropped, then the number is checked. |
@@ -90,6 +92,7 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | `--exact` with no key | Exits with code 2 and says which variables to set. Nothing is checked. |
 | A Twilio key in the environment but no `--exact` | Nothing is sent. The key alone never turns on paid lookups. |
 | Twilio is down, the key is wrong, or the account has no credit | The free answer is kept and the reason gets `exact_lookup_failed`. |
+| A cell openline had to interpret (`words_removed`, `first_of_several_numbers_in_cell`, `assumed_missing_plus`) | The note stays on the exact-mode answer, and a guessed plus still caps confidence at 0.7: Twilio can tell the line type, not whether the cell was read right. |
 | Twilio answers with a type openline has no name for (`personal`, `pager`, `voicemail`) or no type | The free answer is kept, reason gets `exact_lookup_had_no_answer`. |
 | Numbers already settled by a country's ranges, toll-free, premium, invalid | Never sent, so you aren't billed for them. |
 | The same number several times, even written differently (`907-200-1234`, `(907) 200-1234`) | Sent to Twilio once per run. |

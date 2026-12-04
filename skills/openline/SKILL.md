@@ -40,7 +40,7 @@ openline csv leads.csv --json
 
 Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. If every number carries its country code but the plus signs are missing (`447400123456`), use `-r none`. Add `-c "Column Name"` if the phone column wasn't found. The output folder is `<file name>_openline/` next to the input.
 
-It is fast (tens of thousands of rows a second) and offline, so there's no need to sample first or run in the background.
+It is fast (about 15,000 rows a second) and offline, so there's no need to sample first or run in the background.
 
 ### 3. Read the result
 

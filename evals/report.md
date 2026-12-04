@@ -12,7 +12,7 @@ These are **agreement rates on original assignment**, not real-world accuracy. R
 
 | part | numbers | agreement with the labels | what the labels are |
 | --- | ---: | ---: | --- |
-| US / Canada: mobile vs landline vs VoIP (`nanp_official`) | 13,071 | 0.995 | Official holder of the prefix + a hand-made list of what ~40 large, unambiguous carriers are |
+| US / Canada: mobile vs landline vs VoIP (`nanp_official`) | 13,071 | 0.995 | Official holder of the prefix + a hand-made list of what the large, unambiguous carriers are (32 groups in `company_labels.py`) |
 | The same, leaving out every row whose label and classifier both rest on a company-name list (VoIP, paging, MetroPCS) | 11,979 | 0.995 | Official holder + hand label, mobile and landline only |
 | Rest of the world (`intl_plan`) | 1,920 | 0.957 | National numbering plans for 21 countries, coded by hand |
 | Published switchboards (`published`) | 16 | 0.938 | Numbers printed on the institution's own page |
@@ -193,10 +193,10 @@ Agreement 1.000, coverage 1.000. Of 0 misses, 0 gave a wrong type, 0 were called
 
 | part | expected | got | reason openline gave | count | examples |
 | --- | --- | --- | --- | ---: | --- |
-| nanp_official | landline | mobile | original_assignment_wireless_carrier | 59 | `+17873821484` (NANPA code holder: PUERTO RICO TELCO DBA CLARO PUERTO RICO (Other incu); `+17873180214` (NANPA code holder: PUERTO RICO TELCO DBA CLARO PUERTO RICO (Other incu) |
-| intl_plan | voip | invalid | not_in_numbering_plan | 35 | `+815005340403` (JP numbering plan: MIC Japan: 050 IP telephony); `+815000670351` (JP numbering plan: MIC Japan: 050 IP telephony) |
-| intl_plan | landline | invalid | not_in_numbering_plan | 29 | `+442060117830` (GB numbering plan: Ofcom: 01/02 geographic); `+441319505071` (GB numbering plan: Ofcom: 01/02 geographic) |
-| intl_plan | mobile | invalid | not_in_numbering_plan | 19 | `+61483532927` (AU numbering plan: ACMA Numbering Plan: 04 mobile); `+972588446510` (IL numbering plan: Israel Ministry of Communications numbering plan: 0) |
+| nanp_official | landline | mobile | original_assignment_wireless_carrier | 59 | `+17873821484` (NANPA code holder: PUERTO RICO TELCO DBA CLARO PUERTO RICO (Other incu); `+12042473917` (CNAC code holder: MTS Inc. (Bell MTS)) |
+| intl_plan | voip | invalid | not_in_numbering_plan | 35 | `+815005340403` (JP numbering plan: MIC Japan: 050 IP telephony); `+6534219977` (SG numbering plan: IMDA: 3 IP telephony) |
+| intl_plan | landline | invalid | not_in_numbering_plan | 29 | `+442060117830` (GB numbering plan: Ofcom: 01/02 geographic); `+33407319580` (FR numbering plan: ARCEP: 01-05 géographiques); `+61763076733` (AU numbering plan: ACMA Numbering Plan: 02/03/07/08 geographic) |
+| intl_plan | mobile | invalid | not_in_numbering_plan | 19 | `+61483532927` (AU numbering plan: ACMA Numbering Plan: 04 mobile); `+972588446510` (IL numbering plan: Israel Ministry of Communications numbering plan: 0); `+817008685265` (JP numbering plan: MIC Japan: 070/080/090 mobile) |
 | published | landline | voip | original_assignment_voip_carrier | 1 | `+12034324771` (Yale University: printed on its own page, checked 2026-12-04) |
 
 ## Countries where openline answers `unknown`

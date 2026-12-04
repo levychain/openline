@@ -96,40 +96,44 @@ class BlockTable:
         self.path = "bundled"
         return bundled.open("rb")
 
+    def _read(self) -> None:
+        self.meta, self.regions, self.ocns, self.prefixes = {}, {}, {}, {}
+        with self._open() as raw:
+            text = gzip.decompress(raw.read()).decode("utf-8")
+        for line in text.splitlines():
+            if not line:
+                continue
+            if line[0] == "#":
+                key, _, value = line[1:].partition("\t")
+                self.meta[key] = value
+                continue
+            p = line.split("\t")
+            kind = p[0]
+            if kind in ("P", "B") and len(p) >= 4:
+                self.prefixes[p[1] + p[2]] = p[3]
+            elif kind == "O" and len(p) >= 4:
+                self.ocns[p[1]] = (p[2], p[3])
+            elif kind == "R" and len(p) >= 3:
+                self.regions[p[1]] = p[2]
+        self.official_npas = set(self.meta.get("official_npas", "").split(","))
+
     def load(self) -> "BlockTable":
         if self._loaded:
             return self
         with self._lock:
             if self._loaded:
                 return self
-            with self._open() as raw:
-                text = gzip.decompress(raw.read()).decode("utf-8")
-            for line in text.splitlines():
-                if not line:
-                    continue
-                if line[0] == "#":
-                    key, _, value = line[1:].partition("\t")
-                    self.meta[key] = value
-                    continue
-                p = line.split("\t")
-                kind = p[0]
-                if kind in ("P", "B") and len(p) >= 4:
-                    self.prefixes[p[1] + p[2]] = p[3]
-                elif kind == "O" and len(p) >= 4:
-                    self.ocns[p[1]] = (p[2], p[3])
-                elif kind == "R" and len(p) >= 3:
-                    self.regions[p[1]] = p[2]
-            self.official_npas = set(self.meta.get("official_npas", "").split(","))
-            if self.path == USER_DATA and not self._sane_user_copy():
-                # A downloaded table that is partial, or dated in the future, must not replace the real one.
-                self.meta, self.regions, self.ocns, self.prefixes = {}, {}, {}, {}
-                self.path = None
-                self._skip_user = True
-                self._lock.release()
-                try:
-                    return self.load()
-                finally:
-                    self._lock.acquire()
+            try:
+                self._read()
+                usable = self.path != USER_DATA or self._sane_user_copy()
+            except (OSError, EOFError, ValueError):
+                if self.path != USER_DATA:
+                    raise
+                usable = False
+            if not usable:
+                # A downloaded table that is broken, partial or dated in the future must not replace the real one.
+                self._skip_user, self.path = True, None
+                self._read()
             self._loaded = True
         return self
 

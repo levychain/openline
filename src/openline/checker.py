@@ -30,6 +30,8 @@ CONF_NANP_RANGE = 0.8        # +1 Caribbean / Pacific ranges from libphonenumber
 CONF_NOT_ASSIGNED = 0.85     # no carrier holds the prefix, per the official reports, and the table is fresh
 CONF_GUESSED_PLUS = 0.7      # ceiling when we had to assume a missing "+"
 FRESH_DAYS = 60              # how long we trust "nobody holds this prefix"
+_INTERPRETATION_NOTES = {"words_removed", "letters_read_as_digits", "first_of_several_numbers_in_cell",
+                         "assumed_missing_plus"}
 MAX_LOOKUP_FAILURES = 3      # exact mode: stop calling the paid lookup after this many failures in a row
 
 _RANGE_TYPES = {
@@ -46,7 +48,8 @@ _RANGE_TYPES = {
 }
 
 _SCI = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?[eE]\+?\d+\s*$")
-_FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0+$")
+_FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0$")      # 12125550123.0, not a price like 800734071.00
+_CURRENCY = re.compile(r"[$\u00a3\u20ac\u00a5\u20b9\u20aa]")
 _HAS_DIGIT = re.compile(r"\d")
 # Words people put next to a number: dropped at the edges of a cell without a flag.
 _LABEL_WORDS = {"fax", "home", "work", "office", "cell", "cellular", "cellphone", "mobile", "mob", "phone", "ph", "tel",
@@ -91,6 +94,8 @@ def clean_cell(raw) -> tuple[str, str | None]:
         text = text[1:].strip().strip("'\"").strip()
     if not text:
         return "", "empty"
+    if _CURRENCY.search(text):
+        return text, "looks_like_a_price"
     if _SCI.match(text):
         try:
             value = Decimal(text.replace(",", "."))
@@ -143,6 +148,23 @@ def strip_edge_words(text: str) -> tuple[str, bool]:
         j -= 1
     dropped = [_word(t) for t in tokens[:i] + tokens[j:]]
     return " ".join(tokens[i:j]).strip(" ,;:"), any(w not in _LABEL_WORDS for w in dropped)
+
+
+def _foreign_prefix_is_unambiguous(region: str | None, prefix: str) -> bool:
+    """May `00...` / `011...` be read as another country's international dialling prefix?
+
+    Yes when there is no default country. With one, only if its people don't write local numbers
+    with that leading digit at all (North America: no local number starts with 0). Where local
+    numbers start with 0 (most of the world), `00...` that isn't the country's own international
+    prefix is as likely a doubled zero as a foreign prefix, so it is left alone. The country's own
+    prefix (00 in Europe, 0011 in Australia, 011 in North America) is handled by libphonenumber.
+    """
+    if region is None:
+        return True
+    meta = phonenumbers.PhoneMetadata.metadata_for_region(region, None)
+    if meta is None or (meta.national_prefix or "").startswith(prefix[0]):
+        return False
+    return not _own_numbers_can_start_with(region, prefix)
 
 
 @functools.lru_cache(maxsize=None)
@@ -216,8 +238,7 @@ def _parse(text: str, region: str | None):
         for prefix, idd_region in (("00", "GB"), ("011", "US")):
             # Only when the default country's own numbers can't start this way: 0114... is Sheffield in
             # the UK, so with -r GB it must never be read as "011 + Germany".
-            if digits.startswith(prefix) and idd_region != region and (
-                    region is None or not _own_numbers_can_start_with(region, prefix)):
+            if digits.startswith(prefix) and idd_region != region and _foreign_prefix_is_unambiguous(region, prefix):
                 try:
                     alt = phonenumbers.parse(text, idd_region, keep_raw_input=True)
                 except phonenumbers.NumberParseException:
@@ -237,7 +258,10 @@ def _parse(text: str, region: str | None):
                     return alt, "assumed_missing_plus"
                 # With a default country this is as likely a typo (one digit too many) as a foreign
                 # number, so don't guess: stay invalid and say what it would be with a plus.
-                hint = f"valid_with_a_plus_as_{phonenumbers.region_code_for_number(alt) or alt.country_code}"
+                # Only worth saying for bare digits, the way a CRM exports them. A formatted national
+                # number with a digit too many would get this hint almost every time, and it would mislead.
+                bare = re.fullmatch(r"[\d\s]+", text.strip()) is not None
+                hint = f"valid_with_a_plus_as_{phonenumbers.region_code_for_number(alt) or alt.country_code}" if bare else ""
                 if num is None:
                     first_error.hint = hint
                     raise first_error
@@ -407,8 +431,13 @@ class Checker:
         if kind not in TYPES or kind in ("unknown", "invalid"):
             free.reason += "; exact_lookup_had_no_answer"
             return free
+        # The live lookup settles the line type. It can't settle whether we read the cell right, so the
+        # notes about that (words removed, first of several, guessed plus) and the guessed-plus cap stay.
+        notes = [n for n in free.reason.split("; ")[1:] if n in _INTERPRETATION_NOTES]
+        confidence = min(0.98, CONF_GUESSED_PLUS) if "assumed_missing_plus" in notes else 0.98
+        reason = "; ".join(["live_lookup_" + found.get("provider", "provider")] + notes)
         return LineResult(free.input, True, free.e164, free.country, kind, found.get("carrier") or free.carrier,
-                          "user_lookup", 0.98, "live_lookup_" + found.get("provider", "provider"), free.extension)
+                          "user_lookup", confidence, reason, free.extension)
 
 
 def check(number, region: str | None = "US") -> LineResult:
