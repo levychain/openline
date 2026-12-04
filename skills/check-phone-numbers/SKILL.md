@@ -46,7 +46,7 @@ The confidence numbers are stated priors, not measured accuracy.
 - US and Canada: always name the limit. "202-456-1111 was first assigned to a Verizon landline block, so it's most likely a landline. If it was ported to a mobile since, this free data can't see it."
 - `unknown`: say why, from `reason`, and don't pick a side. A few countries (Mexico, for one) no longer separate mobile and landline ranges at all.
 - `invalid`: give the reason in plain words ("too short", "no carrier holds the 555-01 prefix", "Excel rounded the digits away").
-- If `reason` contains `letters_read_as_digits`, `first_of_several_numbers_in_cell` or `assumed_missing_plus`, tell the user: openline had to interpret the input, and it may have read it wrong.
+- If `reason` contains `letters_read_as_digits`, `words_removed`, `first_of_several_numbers_in_cell` or `assumed_missing_plus`, tell the user: openline had to interpret the input, and it may have read it wrong.
 - If `reason` contains `valid_with_a_plus_as_XX`, the digits don't work in the default country but would be a number in country XX. Ask the user which they meant. Don't assume.
 - A valid number is not proof the line is in service. openline never calls or texts.
 - Don't give legal advice on whether the user may call or text a number.

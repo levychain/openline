@@ -22,6 +22,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[mcp,dev]" "${{ matrix.mcp }}"
       - run: pytest -q
-      - name: Eval report is reproducible
+      - name: Eval scores stay above their floors
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.mcp == 'mcp>=2'
         run: python evals/run_eval.py --check

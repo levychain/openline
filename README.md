@@ -69,7 +69,7 @@ That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `la
 
 In the US, the rules for calling and texting treat mobiles and landlines differently, and a text sent to a landline goes nowhere. So before a campaign you sort the list. Lookup services charge for every number, and most of what they tell you is public: which carrier a block of numbers was handed to is published by the numbering administrators.
 
-openline bundles that public data and does the sorting offline, at tens of thousands of rows a second. It reads the whole file into memory, so a list of a few million rows wants a few gigabytes of RAM. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only those numbers to Twilio with your own key, so you pay for the uncertain part and nothing else.
+openline bundles that public data and does the sorting offline, at tens of thousands of rows a second. It reads the whole file into memory, so a list of a few million rows wants a few gigabytes of RAM. What it can't do for free is see ported numbers, so it tells you which answers are firm and which are "originally a landline, probably still is". If you need certainty for the US part of a list, exact mode sends only the numbers the free data can't settle (US and Canada numbers, plus any `unknown`) to Twilio with your own key, so you pay for the uncertain part and nothing else.
 
 The skills teach your agent to keep that line clear: `unknown` is never folded into mobile or landline, and US answers are never reported as confirmed.
 
@@ -81,8 +81,8 @@ Nobody can say for US and Canadian numbers without paying, because nobody publis
 
 | What was checked | Numbers | Agreement | What that tells you |
 | --- | ---: | ---: | --- |
-| US / Canada, against the official NANPA and CNAC reports plus a hand-made list of what about 40 large carriers are | 13,071 | 99.5% | The table finds the right **original** holder and kind for big, unambiguous carriers. It covers about 28% of assigned blocks. It says nothing about ported numbers or about smaller competitive carriers |
-| Rest of the world, against 21 national numbering plans coded by hand | 1,920 | 95.7% | No number got a wrong type. The 83 misses were random test numbers in sub-ranges libphonenumber has no operator for, which openline calls `invalid` |
+| US / Canada, against the official NANPA and CNAC reports plus a hand-made list of what the large carriers are (32 groups) | 13,071 | 99.5% | The table finds the right **original** holder and kind for big, unambiguous carriers. It covers about 28% of assigned blocks. It says nothing about ported numbers or about smaller competitive carriers |
+| Rest of the world, against 21 national numbering plans coded by hand | 1,920 | 95.7% | No number got a wrong type. The 83 misses were random test numbers in sub-ranges that libphonenumber's validity patterns reject, which openline calls `invalid` |
 
 These are agreement rates on original assignment, not real-world accuracy. The report's section "What this eval cannot measure" is the important part.
 

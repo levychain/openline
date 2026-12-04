@@ -154,7 +154,14 @@ def cmd_csv(args) -> int:
     out_dir = args.output_dir or os.path.join(os.path.dirname(os.path.abspath(args.input)), base + "_openline")
     outputs = {name: os.path.join(out_dir, name + ".csv") for name in ("checked",) + SPLITS}
     src = os.path.realpath(args.input)
-    if any(os.path.realpath(p) == src for p in outputs.values()):
+
+    def same_file(p: str) -> bool:           # same path, a symlink to it, or a hard link to it
+        try:
+            return os.path.realpath(p) == src or (os.path.exists(p) and os.path.samefile(p, args.input))
+        except OSError:
+            return False
+
+    if any(same_file(p) for p in outputs.values()):
         print(f"That would overwrite your input file ({args.input}). Pick another folder with -o.", file=sys.stderr)
         return 2
     try:
@@ -180,7 +187,13 @@ def cmd_csv(args) -> int:
     taken = set(header)
     names = [("phone_" + a if "phone_" + a not in taken else "openline_" + a) for a in ADDED]
     out_header = header + names
-    os.makedirs(out_dir, exist_ok=True)
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(outputs["checked"], "a", encoding="utf-8"):
+            pass
+    except OSError as exc:
+        print(f"Can't write to {out_dir}: {exc}. Pick another folder with -o.", file=sys.stderr)
+        return 2
     cache: dict[str, LineResult] = {}
     counts: Counter[str] = Counter()
     buckets: dict[str, list[list]] = {s: [] for s in SPLITS}
@@ -319,7 +332,7 @@ def main(argv=None) -> int:
     u = sub.add_parser("update-data", help="refresh the US/Canada block table")
     u.add_argument("--rebuild", action="store_true",
                    help="rebuild from the public sources instead of downloading the prebuilt file (slow: ~460 requests)")
-    u.add_argument("--npa", nargs="*", help="with --rebuild: only these area codes (for testing)")
+    u.add_argument("--npa", nargs="+", help="with --rebuild: only these area codes (for testing; needs -o)")
     u.add_argument("--url", help="download from here instead (env OPENLINE_DATA_URL)")
     u.add_argument("-o", "--output", help=f"write here instead of {USER_DATA}")
     u.set_defaults(func=cmd_update_data)

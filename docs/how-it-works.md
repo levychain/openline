@@ -11,11 +11,15 @@ The input is cleaned first, because spreadsheets damage phone numbers:
 - `1.21E+10` is refused with `excel_scientific_notation_lost_digits`. Eight digits are gone and filling them with zeros would invent a number.
 - Quotes, `tel:` and `="..."` wrappers are stripped.
 
-Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood from any region. A full international number with the plus missing (`447400123456`) is a hard case: in a US list it is far more likely a US number with a digit too many. So with a default region openline does not guess. The number is `invalid`, and the reason says what it would be with a plus (`too_long; valid_with_a_plus_as_GB`). If every number in a list carries its country code but no plus, pass `-r none`: then the digits are read as international, the reason gets `assumed_missing_plus`, and confidence is capped at 0.7.
+Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood as international dialling prefixes, except where the default country's own numbers can start that way: with `-r GB`, `0114…` is Sheffield and is never read as "011 + another country". A full international number with the plus missing (`447400123456`) is a hard case: in a US list it is far more likely a US number with a digit too many. So with a default region openline does not guess. The number is `invalid`, and the reason says what it would be with a plus (`too_long; valid_with_a_plus_as_GB`). If every number in a list carries its country code but no plus, pass `-r none`: then the digits are read as international, the reason gets `assumed_missing_plus`, and confidence is capped at 0.7.
 
 The region must be a two-letter country code (`UK` is accepted for `GB`). Anything else stops with an error instead of quietly marking every number invalid.
 
-Words around a number (`cell:`, `(fax)`, `Call`, a name) are removed first. Letters joined to the number are turned into digits the way a phone keypad does (`1-800-FLOWERS`), and the reason gets `letters_read_as_digits` so you can see it happened. If a cell holds several numbers (`a / b`, `a, b`), the first is checked and the reason gets `first_of_several_numbers_in_cell`.
+Whole words at the start or end of a cell (`cell:`, `(fax)`, `Call`, a name) are dropped. Label words go quietly; any other word adds `words_removed` to the reason. Words in the middle are never dropped, so digits on either side of a word are never joined into a number: `61980 Mon 55388` is `invalid`.
+
+Letters are read as keypad digits only for vanity numbers (`1-800-FLOWERS`, `1 800 555 HELP`): the result must be toll-free or premium whatever the letters spell, and the reason gets `letters_read_as_digits`. Letters anywhere else make the cell `invalid` (`letters_in_number`).
+
+If a cell holds several numbers (`a / b`, `a, b`, one per line), the first is checked and the reason gets `first_of_several_numbers_in_cell`.
 
 Anything that doesn't fit a numbering plan is `invalid` with a reason: `too_short`, `too_long`, `invalid_country_code`, `not_in_numbering_plan`, `not_a_number`, `empty`.
 

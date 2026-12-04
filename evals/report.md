@@ -148,7 +148,7 @@ Agreement 0.938, coverage 1.000. Of 1 misses, 1 gave a wrong type, 0 were called
 
 ### intl_plan (1,920 numbers)
 
-Numbers synthesised at random inside ranges that each country's numbering plan gives to one type. The ranges were coded by hand from the author's knowledge of 21 national plans (the table at the top of `evals/build_dataset.py`; each row names the regulator). They are not copied from libphonenumber, but they are coarse: first digits only. Every miss here is a number openline called `invalid` because libphonenumber has no operator for that sub-range. That means the hand-coded ranges are wider than what is really allocated; it is a weakness of these labels, and it also means this part cannot show how openline does on sub-ranges it rejects.
+Numbers synthesised at random inside ranges that each country's numbering plan gives to one type. The ranges were coded by hand from the author's knowledge of 21 national plans (the table at the top of `evals/build_dataset.py`; each row names the regulator). They are not copied from libphonenumber, but they are coarse: first digits only. Every miss here is a number openline called `invalid` because libphonenumber's validity pattern for that country rejects the sub-range. That means the hand-coded ranges are wider than what is really allocated; it is a weakness of these labels, and it also means this part cannot show how openline does on sub-ranges it rejects.
 
 Agreement 0.957, coverage 1.000. Of 83 misses, 0 gave a wrong type, 83 were called `invalid` and 0 `unknown`.
 
@@ -213,7 +213,7 @@ In 3 countries or territories outside +1, libphonenumber's example mobile number
 5. **Whether a number is in service.** openline never calls or texts. A `valid` number can be disconnected.
 6. **Label independence.** The company labels are hand-made from public knowledge of who the companies are, and do not read the type column of openline's table. But the author saw the data while writing both, so this is not a blind test.
 7. **Confidence values.** The `confidence` field is a stated prior, not a calibrated probability. Nothing in this eval validates it.
-8. **Real lists.** Every mobile and VoIP number here is synthetic, placed inside a public range or block. Real marketing lists have typos, old numbers and odd formats in proportions this dataset doesn't model.
+8. **Real lists.** Every mobile and VoIP number here is synthetic, placed inside a public range or block, and written in clean international format. Real marketing lists have typos, old numbers, names and notes in the phone cell and odd formats. How openline reads messy cells is covered by unit tests (`tests/test_checker.py`), not scored here.
 
 ## Changes made to the eval after its first run
 
@@ -223,4 +223,4 @@ Recorded so the scores can be read fairly. After the first run the author (1) fi
 
 - **landline expected, mobile given (Puerto Rico Telephone / Claro, MTS Inc.).** Each of these incumbents uses one company name for its wireline and its mobile network. The official report shows only the name; openline's table files these particular prefixes as wireless. The eval cannot tell which is right. They are counted as misses.
 - **Yale's switchboard.** The whole 203-432 prefix is now held by Bandwidth (the official NANPA report agrees), so openline says `voip`. The desk phones are still a university switchboard. Both descriptions are true, and it shows how thin the line between `landline` and `voip` is.
-- **`invalid` in `intl_plan`.** Random digits inside a hand-coded range sometimes land in a sub-range that libphonenumber has no operator for, and openline reports them as `invalid`. Whether each of those sub-ranges is truly unallocated was not checked.
+- **`invalid` in `intl_plan`.** Random digits inside a hand-coded range sometimes land in a sub-range that libphonenumber's validity patterns reject, and openline reports them as `invalid`. Whether each of those sub-ranges is truly unallocated was not checked.

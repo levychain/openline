@@ -4,6 +4,8 @@ unknown or invalid. Runs offline. Nothing here sends a number anywhere.
 
 from __future__ import annotations
 
+import functools
+import random
 import re
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
@@ -46,12 +48,17 @@ _RANGE_TYPES = {
 _SCI = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?[eE]\+?\d+\s*$")
 _FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0+$")
 _HAS_DIGIT = re.compile(r"\d")
-# Words people put next to a number. Removed before parsing so "(fax)" isn't read as the digits 329.
-_LABEL = re.compile(r"(?i)\b(?:fax|home|work|office|cell|cellular|cellphone|mobile|mob|phone|ph|tel|telephone|direct|"
-                    r"main|whatsapp|sms|text|voice|landline|primary|secondary|other|number|no)\b\s*[.:]?")
+# Words people put next to a number: dropped at the edges of a cell without a flag.
+_LABEL_WORDS = {"fax", "home", "work", "office", "cell", "cellular", "cellphone", "mobile", "mob", "phone", "ph", "tel",
+                "telephone", "direct", "main", "whatsapp", "sms", "text", "voice", "landline", "primary", "secondary",
+                "other", "number", "no", "call", "p", "m", "c", "h", "w", "o", "t", "f"}
+_LABEL_PREFIX = re.compile(r"(?i)^\s*(?:%s)\s*[.:#]+\s*(?=[+(\d])" % "|".join(sorted(_LABEL_WORDS, key=len, reverse=True)))
 _EXT_WORD = re.compile(r"(?i)(?<![a-z])(?:extension|ext|x)(?=[\s.=:]*\d)")     # ext 5, x22, ext.345
 _EXT_TOKENS = {"ext", "ext.", "x", "extension"}
+_EXT_ONLY = re.compile(r"(?i)^\s*(?:extension|ext|x)[\s.:=#]*\d")
 _LETTER = re.compile(r"[A-Za-z]")
+_PHONE_CONTEXT = re.compile(r"(?i);(?!ext=)[a-z-]+=[^;]*")                      # tel:...;phone-context=x
+_EDGE_PUNCT = ".,:;()[]{}\"'!?-\u2013\u2014"
 
 
 @dataclass
@@ -98,13 +105,10 @@ def clean_cell(raw) -> tuple[str, str | None]:
     m = _FLOAT_TAIL.match(text)                   # 12125550123.0 (a number column read as float)
     if m:
         text = m.group(1)
-    text = re.sub(r"\(\s*\)", " ", _LABEL.sub(" ", text)).strip(" ,;:")
-    if not text:
-        return "", "not_a_number"
     return text, None
 
 
-_SPLIT = re.compile(r"\s*(?:[,;/|]|\bor\b|\band\b)\s*", re.I)
+_SPLIT = re.compile(r"\s*(?:[,;/|&\n\r\t]|\bor\b|\band\b)\s*", re.I)
 
 
 def first_number(text: str) -> tuple[str, bool]:
@@ -116,17 +120,50 @@ def first_number(text: str) -> tuple[str, bool]:
     return text, False
 
 
-def drop_stray_words(text: str) -> str:
-    """`202-456-1111 Joe`, `Call 202-456-1111`: drop whole words that stand apart from the digits.
+def _word(token: str) -> str | None:
+    """The bare word if this token is only letters (Joe, (cell), O'Brien), else None. Extension markers aren't words."""
+    bare = token.strip(_EDGE_PUNCT).replace("'", "").replace("\u2019", "")
+    if bare and bare.isalpha() and token.lower() not in _EXT_TOKENS and bare.lower() not in _EXT_TOKENS:
+        return bare.lower()
+    return None
 
-    Only when a full number is left without them, so `1 800 FLOWERS` keeps its letters.
+
+def strip_edge_words(text: str) -> tuple[str, bool]:
+    """Drop whole words from the two ends of a cell: `Call 202-456-1111`, `202-456-1111 Joe (cell)`.
+
+    Words in the middle are never dropped, so digit groups on either side of a word are never
+    joined into a number. Returns (what is left, whether a word other than a label was dropped).
     """
+    text = _LABEL_PREFIX.sub("", _PHONE_CONTEXT.sub("", text))
     tokens = text.split()
-    kept = [t for t in tokens if not t.strip(".,:;()").isalpha() or t.lower() in _EXT_TOKENS]
-    if len(kept) != len(tokens) and sum(c.isdigit() for c in "".join(kept)) >= 7:
-        # keep an extension marker together with what follows it
-        return " ".join(kept)
-    return text
+    i, j = 0, len(tokens)
+    while i < j and _word(tokens[i]) is not None:
+        i += 1
+    while j > i and _word(tokens[j - 1]) is not None:
+        j -= 1
+    dropped = [_word(t) for t in tokens[:i] + tokens[j:]]
+    return " ".join(tokens[i:j]).strip(" ,;:"), any(w not in _LABEL_WORDS for w in dropped)
+
+
+@functools.lru_cache(maxsize=None)
+def _own_numbers_can_start_with(region: str, prefix: str) -> bool:
+    """Can a national number of this country begin with these digits (as 011x area codes do in the UK,
+    Italy, Japan and Brazil)? If so, the digits can't be trusted to be another country's dialling prefix."""
+    meta = phonenumbers.PhoneMetadata.metadata_for_region(region, None)
+    if meta is None:
+        return True
+    national_prefix = meta.national_prefix or ""
+    lead = prefix[len(national_prefix):] if national_prefix and prefix.startswith(national_prefix) else prefix
+    if not lead:
+        return True
+    pattern = re.compile(meta.general_desc.national_number_pattern or "")
+    rng = random.Random(0)
+    lengths = [n for n in (meta.general_desc.possible_length or range(6, 13)) if n > len(lead)]
+    for n in lengths:
+        for _ in range(400):
+            if pattern.fullmatch(lead + "".join(rng.choice("0123456789") for _ in range(n - len(lead)))):
+                return True
+    return False
 
 
 def normalise_region(region: str | None) -> str | None:
@@ -141,8 +178,26 @@ def normalise_region(region: str | None) -> str | None:
     return code
 
 
-def has_vanity_letters(text: str) -> bool:
-    """Letters that libphonenumber will turn into digits (1-800-FLOWERS), not an extension marker."""
+def _vanity_is_stable(text: str, region: str | None) -> bool:
+    """A real vanity number is toll-free or premium because of its digits (1-800-...), whatever the
+    word spells. If swapping the letters for other digits changes that, the letters were stray text."""
+    main = _EXT_WORD.split(text)[0]
+    # A word standing on its own between digit groups ("84904 Unit 2") only counts as part of the number
+    # when the cell is plainly written as a dialled number: "1 800 SMS 1234", "+1 800 ...".
+    if any(_word(t) is not None for t in main.split()) and not re.match(r"\s*(?:\+|1[\s.\-(])", main):
+        return False
+    for fill in "29":
+        try:
+            num = phonenumbers.parse(_LETTER.sub(fill, main), region)
+        except phonenumbers.NumberParseException:
+            return False
+        if phonenumbers.number_type(num) not in (T.TOLL_FREE, T.PREMIUM_RATE):
+            return False
+    return True
+
+
+def has_letters(text: str) -> bool:
+    """Letters left in what is about to be parsed, other than an extension marker."""
     return bool(_LETTER.search(_EXT_WORD.sub(" ", text)))
 
 
@@ -159,7 +214,10 @@ def _parse(text: str, region: str | None):
         digits = re.sub(r"\D", "", re.split(r"(?i)(?:ext|x|#)", text)[0])
         # International dialling prefix from another country: 00 (most of the world) or 011 (North America).
         for prefix, idd_region in (("00", "GB"), ("011", "US")):
-            if digits.startswith(prefix) and idd_region != region:
+            # Only when the default country's own numbers can't start this way: 0114... is Sheffield in
+            # the UK, so with -r GB it must never be read as "011 + Germany".
+            if digits.startswith(prefix) and idd_region != region and (
+                    region is None or not _own_numbers_can_start_with(region, prefix)):
                 try:
                     alt = phonenumbers.parse(text, idd_region, keep_raw_input=True)
                 except phonenumbers.NumberParseException:
@@ -224,12 +282,31 @@ class Checker:
             return _invalid(original, problem)
         if not _HAS_DIGIT.search(text):
             return _invalid(original, "not_a_number")
-        text, several = first_number(text)
-        text = drop_stray_words(text)
         region = normalise_region(region) if region else self.default_region
-        try:
-            num, note = _parse(text, region)
-        except phonenumbers.NumberParseException as exc:
+        text, several = first_number(text)
+        if _EXT_ONLY.match(text):
+            return _invalid(original, "not_a_number")
+        core, words_removed = strip_edge_words(text)
+        if not _HAS_DIGIT.search(core):
+            return _invalid(original, "not_a_number")
+        # Read the cell without its edge words first. Only if that isn't a valid number, read it whole,
+        # which is how a spaced vanity number (1 800 555 HELP) gets its letters back.
+        attempts = [core] if core == text.strip() else [core, text]
+        num = note = failure = None
+        for i, attempt in enumerate(attempts):
+            try:
+                found, found_note = _parse(attempt, region)
+            except phonenumbers.NumberParseException as exc:
+                failure = failure or exc
+                continue
+            if phonenumbers.is_valid_number(found) or num is None:
+                num, note, text = found, found_note, attempt
+                if i > 0:
+                    words_removed = False
+            if phonenumbers.is_valid_number(found):
+                break
+        if num is None:
+            exc = failure
             reason = {
                 phonenumbers.NumberParseException.INVALID_COUNTRY_CODE:
                     "missing_country_code" if not text.startswith("+") and not region else "invalid_country_code",
@@ -274,8 +351,14 @@ class Checker:
         else:
             result = LineResult(original, True, e164, country, "unknown", None, "libphonenumber", 0.0,
                                 "range_type_unknown", ext)
-        if has_vanity_letters(text):
+        if has_letters(text):
+            if result.type not in ("toll_free", "premium") or not _vanity_is_stable(text, region):
+                # Letters-as-digits is how vanity numbers work (1-800-FLOWERS), and those are toll-free.
+                # Anywhere else it is far more likely stray text, so don't turn it into a number.
+                return _invalid(original, "letters_in_number")
             result.reason += "; letters_read_as_digits"
+        if words_removed:
+            result.reason += "; words_removed"
         if several:
             result.reason += "; first_of_several_numbers_in_cell"
         if note:

@@ -30,7 +30,7 @@ openline never calls or texts anything, so it cannot tell whether a valid number
 Numbers without a country code are read with default_region (US unless told otherwise; a two-letter
 country code, or "none" when every number carries its country code). If a whole list comes back
 invalid, the default_region is probably wrong: ask the user where the numbers are from.
-A reason containing letters_read_as_digits, first_of_several_numbers_in_cell or assumed_missing_plus
+A reason containing letters_read_as_digits, words_removed, first_of_several_numbers_in_cell or assumed_missing_plus
 means openline had to interpret the input; tell the user.
 Use check_numbers for up to 1000 at a time. For files, run the `openline csv` command.
 This is not legal advice about TCPA or any other rule.
@@ -70,6 +70,8 @@ def build_server():
 
     def _clean(r) -> dict:
         d = r.to_dict()
+        if len(d.get("input") or "") > 200:        # don't echo a huge cell back into the agent's context
+            d["input"] = d["input"][:200] + "..."
         if d.get("carrier"):
             d["carrier"] = d["carrier"][:80]
         return d

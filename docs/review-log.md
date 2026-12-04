@@ -54,3 +54,23 @@ Must-fix:
 Should-fix items addressed: unknown region codes are refused (`UK` maps to `GB`); piped `check` output is always JSON; a monthly workflow rebuilds the data to a branch for review; the paging and MetroPCS eval rows are marked circular and the headline shows the score without them; "upper bound" reworded; the definition of `valid` corrected; Caribbean answers described correctly in the skill; confidence claims limited to free mode; a downloaded table far smaller than a full one is ignored, and `--npa` can't write to the table path; names and several numbers in a cell are handled and flagged; `-2+3` is escaped; the README says the file is read into memory.
 
 Left open: no checksum on installs and data downloads (listed in docs/edge-cases.md). The monthly data workflow has not been run yet.
+
+## Round 3 (2026-12-04): FAIL
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 6 |
+| honesty of claims | 8 |
+| eval method | 8 |
+| tests | 7 |
+| privacy and safety | 8 |
+
+Both must-fix items were in the input-cleaning code added in round 2.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | Words between digit groups were dropped and the digits joined into a number (`61980 Mon 55388` became a mobile) | The cleaning code was rewritten around one rule: whole words are dropped only from the two ends of a cell, never the middle, and a non-label word adds `words_removed`. Letters are read as digits only for vanity numbers that are toll-free or premium whatever the letters spell. Fuzz tests added (word-and-digit mixes, street addresses) |
+| 2 | With `-r GB` or `-r JP`, a local `011…` number with a typo was read as "011 + another country" at 0.95 | A foreign dialling prefix is only tried when the default country's own numbers can't start with those digits. Fuzz tests for GB, JP and IT |
+
+Should-fix items addressed: vanity numbers containing label words or spaces; several numbers separated by a newline or tab; `--npa` with no area codes; download cache now expires after 7 days; README wording on what exact mode sends and on why the world misses happen; the "not possible to redirect" claim softened; the CI step renamed to what it does and the eval script now rejects unknown arguments; a downloaded table is checked by prefix count and date, not file size alone; unwritable output folder and hard-linked input; the MCP server no longer echoes huge inputs; extension-only cells; names with apostrophes.

@@ -36,6 +36,7 @@ LCG = "https://localcallingguide.com/"
 NANPA_URL = "https://reports.nanpa.com/public/CoCodeAssignment_Utilized_AllStates_Public.zip"
 CNAC_URL = "https://www.cnac.ca/data/COCodeStatus_ALL.zip"
 UA = "nanp-data-builder (python-urllib)"
+CACHE_DAYS = 7           # downloads older than this are fetched again
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(HERE, "data", "nanp_blocks.txt.gz")
 DEFAULT_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
@@ -55,7 +56,8 @@ def fetch(url: str, timeout: float = 120) -> bytes:
 
 
 def cached(url: str, path: str, pause: float, log) -> bytes:
-    if os.path.exists(path) and os.path.getsize(path) > 0:
+    fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < CACHE_DAYS * 86400
+    if fresh and os.path.getsize(path) > 0:      # an old download would give old data a new build date
         return open(path, "rb").read()
     for attempt in range(4):
         try:

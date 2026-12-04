@@ -74,6 +74,7 @@ class BlockTable:
         self.ocns: dict[str, tuple[str, str]] = {}
         self.prefixes: dict[str, str] = {}
         self.official_npas: set[str] = set()
+        self._skip_user = False
         self._loaded = False
         self._lock = threading.Lock()
 
@@ -81,7 +82,7 @@ class BlockTable:
         if self.path:
             return open(self.path, "rb")
         bundled = resources.files("openline.data").joinpath("nanp_blocks.txt.gz")
-        if os.path.exists(USER_DATA):          # a copy from `openline update-data`: used when it is newer
+        if os.path.exists(USER_DATA) and not self._skip_user:   # a copy from `update-data`: used when it is newer
             try:
                 with bundled.open("rb") as fh:
                     shipped = peek_built(fh)
@@ -119,8 +120,25 @@ class BlockTable:
                 elif kind == "R" and len(p) >= 3:
                     self.regions[p[1]] = p[2]
             self.official_npas = set(self.meta.get("official_npas", "").split(","))
+            if self.path == USER_DATA and not self._sane_user_copy():
+                # A downloaded table that is partial, or dated in the future, must not replace the real one.
+                self.meta, self.regions, self.ocns, self.prefixes = {}, {}, {}, {}
+                self.path = None
+                self._skip_user = True
+                self._lock.release()
+                try:
+                    return self.load()
+                finally:
+                    self._lock.acquire()
             self._loaded = True
         return self
+
+    def _sane_user_copy(self) -> bool:
+        try:
+            future = dt.date.fromisoformat(self.meta.get("built", "")) > dt.date.today() + dt.timedelta(days=1)
+        except ValueError:
+            return False
+        return len(self.prefixes) >= 100_000 and not future
 
     @property
     def built(self) -> str:

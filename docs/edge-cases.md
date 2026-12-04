@@ -37,7 +37,8 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | **The source and the official reports disagree** on who holds a prefix. | The agreement rate is measured at build time and written into the table header (`openline info`). A test (`tests/test_data.py`) fails if it drops under 97%. |
 | **The official block-level report** exists only behind an interactive, CAPTCHA-protected page. | Not used. Block-level holders rest on localcallingguide.com alone. Prefix-level holders are cross-checked. |
 | **The source goes away or changes format.** | `update-data` refuses any file that doesn't parse or has under 100,000 prefixes, and keeps the old table. The bundled table keeps working, getting older. |
-| **A test rebuild of a few area codes** (`update-data --rebuild --npa 212`). | Refused unless you give `-o FILE` somewhere other than your table. A partial table is never installed, and a downloaded table far smaller than a full one is ignored at load time. |
+| **A test rebuild of a few area codes** (`update-data --rebuild --npa 212`). | Refused unless you give `-o FILE` somewhere other than your table. A partial table is never installed. At load time a downloaded table is ignored if it has under 100,000 prefixes or a build date in the future. |
+| **Rebuilding twice.** | Downloads are cached for 7 days, so a rebuild months later fetches everything again and doesn't stamp old data with a new date. |
 | **The bundled table gets old.** | A monthly job in the repository (`.github/workflows/data.yml`) rebuilds it and pushes it to a branch for review. `openline update-data` fetches whatever the repository's main branch has. If that is still old, `--rebuild` builds a fresh one on your machine. After 60 days without a refresh, "nobody holds this prefix" answers turn from `invalid` to `unknown`; everything else keeps working. |
 | **An old downloaded table and a newer bundled one** (after upgrading openline). | The newer of the two is used, by build date. |
 | **Area codes that are not geographic.** 800/888/877/866/855/844/833 toll-free, 900 premium, 5XX personal numbers. | Answered by libphonenumber's ranges, never by the block table. 5XX gives `unknown` (`personal_number_range`). |
@@ -50,20 +51,23 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | --- | --- |
 | `(907) 202-1234`, `907.202.1234`, `1-907-202-1234`, `+1 907 202 1234` | All the same number. |
 | `07400 123456` with `-r GB` | UK mobile. Without `-r` it is read as a US number and comes back `invalid`. If a whole list is invalid, the region is probably wrong. |
-| `0044 7400 123456`, `011 44 7400 123456` | Understood from any default region. |
+| `0044 7400 123456`, `011 44 7400 123456` | Read as international, unless the default country's own numbers can start with those digits. `011` is an area code in the UK, Italy, Japan and Brazil, so there a `011…` number is only ever read as a local one. |
 | `447400123456` (plus sign lost) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. |
 | A US number with a digit too many or too few | `invalid` (`too_long`, `too_short`). Never reinterpreted as another country. |
 | `-r UK`, `-r USA`, `-r zz` | `UK` is read as `GB`. Anything that isn't a two-letter country code (or `none`) stops with exit code 2. |
-| `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…`, `907-202-1234 Joe`, `Call 907-202-1234` | Words standing apart from the digits are removed, then the number is checked. |
+| `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…` | The label is dropped, then the number is checked. |
+| `907-202-1234 Joe`, `Order #9072021234`, `Joe Smith 907.202.1234` | Whole words at the start or end are dropped and the reason gets `words_removed`. |
+| Words between digit groups (`61980 Mon 55388`, a street address, `(907) 202-1234 then press 3`) | `invalid`. Middle words are never dropped, so separate digit groups are never joined into a number. |
 | `907-202-1234 x12`, `ext. 345`, `;ext=9` | The extension is returned separately and not part of `e164`. |
 | `12125550123.0` | The `.0` is dropped. |
 | `1.9072021234E+10` | Expanded: every digit is still there. |
 | `1.21E+10`, `4.47911E+11` | `invalid`, reason `excel_scientific_notation_lost_digits`. Excel rounded the number away. Re-export the column as text. |
 | `'+1 907…`, `="+1907…"`, `tel:+1-907…` | Wrappers stripped. |
 | Empty cell, `N/A`, `NULL`, `#REF!`, an email address, words | `invalid`, reason `empty` or `not_a_number`. The row is kept. |
-| Several numbers in one cell (`907-202-1234 / 907-200-9999`, `a, b`, `a or b`) | The first one is checked and the reason gets `first_of_several_numbers_in_cell`. The others are not checked: split the column if you need them. |
-| Vanity numbers (`1-800-FLOWERS`) | Letters are read as keypad digits, then checked. The reason gets `letters_read_as_digits`. |
-| Letters that leave no full number without them (`202 HOME NOW`) | Read as keypad digits, usually `invalid`. If they happen to make a valid number, the `letters_read_as_digits` flag is the warning. |
+| Several numbers in one cell (`907-202-1234 / 907-200-9999`, `a, b`, `a or b`, one per line) | The first one is checked and the reason gets `first_of_several_numbers_in_cell`. The others are not checked: split the column if you need them. |
+| Vanity numbers (`1-800-FLOWERS`, `1 800 555 HELP`, `1-800-TEXT-NOW`) | Letters are read as keypad digits when the result is toll-free or premium whatever the letters spell. The reason gets `letters_read_as_digits`. |
+| Letters in any other number (`907-202-CALL`, `202 HOME NOW`, a URL with digits in it) | `invalid`, reason `letters_in_number`. |
+| `ext 2024561111`, `x5611` on its own | `invalid`. An extension without a number isn't a number. |
 | Short codes and emergency numbers (`911`, `311`, 5-digit SMS codes) | `invalid`. They aren't phone numbers in the numbering plan sense. |
 | The same number many times | Checked once, every row kept. openline doesn't dedupe your list. |
 | CSV with a BOM, UTF-16, Windows-1252, semicolons or tabs | Read. Output is always UTF-8, comma separated. |
@@ -72,7 +76,8 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | Rows with too many or too few cells | Kept whole. Cells past the last header go into columns named `extra_1`, `extra_2`... Short rows are padded with empty cells. |
 | Two columns with the same header name | Both kept, in order. Pick the phone column by position with `-c 2`. |
 | A header that sounds like a phone but isn't (`account_number`, `Hotel`), or a phone column with no numbers in it | Not picked. A column is used only if its header names a phone and at least half its cells look like phone numbers. Otherwise openline stops and asks for `-c`. |
-| The input file is named `checked.csv` (or `mobile.csv`...) and `-o` points at its own folder | Refused: openline never writes on top of its input. |
+| The input file is named `checked.csv` (or `mobile.csv`...) and `-o` points at its own folder | Refused: openline never writes on top of its input, including through a symlink or hard link. |
+| The output folder can't be written | Exit code 2 with a message. |
 | A cell bigger than a megabyte, or a file that isn't really CSV | Read, or refused with a message. No crash. |
 | A very large file | The whole file is read into memory (roughly 1.5 KB per row). 200,000 rows took about 300 MB and 8 seconds. |
 | A cell in your file that starts with `=` or `@`, or with `+`/`-` followed by something that isn't a plain number | Written to the new files with a leading `'`, so a spreadsheet won't run it as a formula. Phone numbers like `+1 907…` are left alone. Your original file is not changed. |
@@ -89,4 +94,4 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | Numbers already settled by a country's ranges, toll-free, premium, invalid | Never sent, so you aren't billed for them. |
 | The same number several times, even written differently (`907-200-1234`, `(907) 200-1234`) | Sent to Twilio once per run. |
 | Twilio fails three times in a row | openline stops calling it for the rest of the run and keeps the free answers (`exact_lookup_skipped_after_failures`), so a dead network doesn't cost 15 seconds a row. |
-| Something in the environment tries to point the lookup at another server | Not possible. The Twilio address is fixed in the code. |
+| Something tries to point the lookup at another server | openline has no setting for that: the Twilio address is fixed in the code. A proxy configured for the whole machine (`HTTPS_PROXY`) still applies, as it does to every program. |

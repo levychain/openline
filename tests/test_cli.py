@@ -433,10 +433,56 @@ def full_table_copy(tmp_path, built, name="user.txt.gz"):
 
 
 def test_newer_user_data_file_is_preferred_over_bundled(tmp_path, monkeypatch):
-    path = full_table_copy(tmp_path, "2099-01-01")
+    import datetime as dt
+    today = dt.date.today().isoformat()
+    path = full_table_copy(tmp_path, today)
     monkeypatch.setattr(nanp, "USER_DATA", path)
     t = nanp.BlockTable().load()
-    assert t.path == path and t.built == "2099-01-01" and len(t.prefixes) > 100_000
+    assert t.path == path and t.built == today and len(t.prefixes) > 100_000
+
+
+def test_user_data_dated_in_the_future_is_ignored(tmp_path, monkeypatch):
+    monkeypatch.setattr(nanp, "USER_DATA", full_table_copy(tmp_path, "2099-01-01"))
+    t = nanp.BlockTable().load()
+    assert t.path == "bundled" and t.age_days() >= 0
+
+
+def test_padded_partial_user_data_is_ignored(tmp_path, monkeypatch):
+    import random
+    rng = random.Random(1)
+    junk = "".join(f"#pad{i}\t{rng.getrandbits(256):x}\n" for i in range(20000))
+    path = tmp_path / "user.txt.gz"
+    with gzip.open(path, "wb") as fh:
+        fh.write(("#format\t1\n#built\t2026-12-31\n" + junk + "R\t907\tAK\nO\t1\tW\tX WIRELESS\nP\t907\t200\t1\n").encode())
+    assert os.path.getsize(path) > nanp.MIN_FULL_TABLE_BYTES
+    monkeypatch.setattr(nanp, "USER_DATA", str(path))
+    t = nanp.BlockTable().load()
+    assert t.path == "bundled" and len(t.prefixes) > 100_000
+
+
+def test_npa_flag_needs_at_least_one_area_code(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["update-data", "--rebuild", "--npa"])
+    assert exc.value.code == 2
+    capsys.readouterr()
+
+
+def test_csv_hard_linked_input_is_protected(tmp_path, capsys):
+    text = "phone\n907-202-1234\n"
+    real = write(tmp_path / "real.csv", text)
+    try:
+        os.link(real, tmp_path / "checked.csv")
+    except (OSError, NotImplementedError):
+        pytest.skip("no hard links here")
+    code, _, err = run(capsys, "csv", real, "-o", str(tmp_path))
+    assert code == 2 and open(real, encoding="utf-8", newline="").read() == text
+
+
+def test_csv_unwritable_output_folder_exits_2(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n")
+    blocker = write(tmp_path / "afile", "x")
+    code, _, err = run(capsys, "csv", src, "-o", os.path.join(blocker, "sub"))
+    assert code == 2 and "Can't write" in err and "Traceback" not in err
 
 
 def test_tiny_user_data_file_never_replaces_the_full_table(tmp_path, monkeypatch):

@@ -100,6 +100,12 @@ def test_stdio_session_end_to_end():
     assert r[6]["result"].get("isError") is True
 
 
+def test_huge_input_is_not_echoed_back():
+    server = mcp_server.build_server()
+    out = asyncio.run(server.call_tool("check_number", {"number": "9" * 500_000}))
+    assert len(json.dumps(out, default=str)) < 5_000
+
+
 def test_stdio_rejects_an_unknown_region():
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}

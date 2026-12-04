@@ -137,7 +137,10 @@ def mixed_countries():
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    import argparse
+    ap = argparse.ArgumentParser(description="Score openline against evals/dataset.csv.")
+    ap.add_argument("--check", action="store_true", help="don't write the report; exit 1 if a score is under its floor")
+    args = ap.parse_args(argv)
     rows = load()
     table = bundled_table()
     checker = Checker(None, table=table)
@@ -157,7 +160,7 @@ def main(argv=None) -> int:
         got = by_part[part][0].get(cls, {}).get(metric)
         if got is None or got < floor:
             failures.append(f"{part} {cls} {metric} = {fmt(got)} (floor {floor})")
-    if "--check" in argv:
+    if args.check:
         for f in failures:
             print("BELOW FLOOR:", f)
         print("eval floors:", "FAILED" if failures else "ok",
@@ -292,7 +295,7 @@ def main(argv=None) -> int:
                      "ranges were coded by hand from the author's knowledge of 21 national plans (the table at the top of "
                      "`evals/build_dataset.py`; each row names the regulator). They are not copied from libphonenumber, "
                      "but they are coarse: first digits only. Every miss here is a number openline called `invalid` "
-                     "because libphonenumber has no operator for that sub-range. That means the hand-coded ranges are "
+                     "because libphonenumber's validity pattern for that country rejects the sub-range. That means the hand-coded ranges are "
                      "wider than what is really allocated; it is a weakness of these labels, and it also means this "
                      "part cannot show how openline does on sub-ranges it rejects.",
         "intl_examples": "libphonenumber's own example number for every region and type, where the example has one clear type. "
@@ -360,8 +363,10 @@ def main(argv=None) -> int:
       "so this is not a blind test.")
     w("7. **Confidence values.** The `confidence` field is a stated prior, not a calibrated probability. "
       "Nothing in this eval validates it.")
-    w("8. **Real lists.** Every mobile and VoIP number here is synthetic, placed inside a public range or block. "
-      "Real marketing lists have typos, old numbers and odd formats in proportions this dataset doesn't model.")
+    w("8. **Real lists.** Every mobile and VoIP number here is synthetic, placed inside a public range or block, "
+      "and written in clean international format. Real marketing lists have typos, old numbers, names and notes in "
+      "the phone cell and odd formats. How openline reads messy cells is covered by unit tests "
+      "(`tests/test_checker.py`), not scored here.")
     w("")
     w("## Changes made to the eval after its first run")
     w("")
@@ -380,7 +385,7 @@ def main(argv=None) -> int:
       "so openline says `voip`. The desk phones are still a university switchboard. Both descriptions are true, "
       "and it shows how thin the line between `landline` and `voip` is.")
     w("- **`invalid` in `intl_plan`.** Random digits inside a hand-coded range sometimes land in a sub-range that "
-      "libphonenumber has no operator for, and openline reports them as `invalid`. Whether each of those sub-ranges "
+      "libphonenumber's validity patterns reject, and openline reports them as `invalid`. Whether each of those sub-ranges "
       "is truly unallocated was not checked.")
     w("")
     if failures:

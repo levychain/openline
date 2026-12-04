@@ -25,7 +25,8 @@ UK_LAND = "+442079460958"
     ("0044 7911 123456", "US", UK_MOBILE),
     ("00447911123456", "US", UK_MOBILE),
     ("011 44 7911 123456", "US", UK_MOBILE),
-    ("011 44 7911 123456", "GB", UK_MOBILE),
+    ("0011 44 7911 123456", "AU", UK_MOBILE),
+    ("001 907 202 1234", "DE", "+19072021234"),
     ("0044 7911 123456", None, UK_MOBILE),
     ("447911123456", "none", UK_MOBILE),
     ("07911 123456", "UK", UK_MOBILE),
@@ -487,3 +488,112 @@ def test_competitive_carrier_names(tmp_path, name, kind):
     with gzip.open(path, "wb") as fh:
         fh.write(f"#format\t1\n#built\t2099-01-01\nR\t907\tAK\nO\t1\tC\t{name}\nP\t907\t300\t1\n".encode())
     assert Checker("US", table=BlockTable(str(path))).check("907-300-1234").type == kind
+
+
+# ---------------------------------------------------------------- review round 3: input cleaning must not invent numbers
+
+@pytest.mark.parametrize("raw", ["61980 Mon 55388", "3615 code Rd Apt 3 22185", "APT Inc 42366 MON 36081", "907 Mon 2021234",
+                                 "(907) 202-1234 then press 3", "https://example.com/9072021234", "907 HOME NOW",
+                                 "907 MON 2021", "v9.0.7202.1234", "ext 9072021234", "x9072021234"])
+def test_text_mixed_into_digits_never_becomes_a_number(checker, raw):
+    r = checker.check(raw)
+    assert (r.valid, r.type, r.e164) == (False, "invalid", None), r
+
+
+def test_fuzz_words_between_digit_groups_never_become_a_number(checker):
+    import random
+    rng = random.Random(11)
+    words = ["Mon", "Rd", "Apt", "code", "Inc", "St", "Suite", "Box", "Unit", "Tue", "North", "AB", "x", "No"]
+    made = 0
+    for _ in range(4000):
+        left = "".join(rng.choice("0123456789") for _ in range(rng.randrange(1, 7)))
+        right = "".join(rng.choice("0123456789") for _ in range(rng.randrange(1, 7)))
+        raw = f"{left} {rng.choice(words)} {right}"
+        r = checker.check(raw)
+        made += r.valid
+        assert not r.valid or r.extension, (raw, r)        # "907 x 55" style extensions aside, nothing is valid
+    assert made == 0
+
+
+def test_fuzz_street_addresses_never_become_a_number(checker):
+    import random
+    rng = random.Random(5)
+    streets = ["Main St", "Oak Ave", "5th Ave", "Route 9", "Elm Rd Apt 3", "Hwy 101 Suite 200"]
+    for _ in range(3000):
+        raw = f"{rng.randrange(1, 99999)} {rng.choice(streets)} {rng.randrange(10000, 99999)}"
+        assert not checker.check(raw).valid, raw
+
+
+@pytest.mark.parametrize("raw,e164", [
+    ("1-800-TEXT-NOW", "+18008398669"), ("1-888-WORK-NOW", "+18889675669"), ("1 800 SMS 1234", "+18007671234"),
+    ("1 800 555 HELP", "+18005554357"), ("1-800-555-HELP", "+18005554357"), ("1 800 FLOWERS", "+18003569377"),
+])
+def test_vanity_numbers_with_label_words_or_spaces(checker, raw, e164):
+    r = checker.check(raw)
+    assert (r.e164, r.type) == (e164, "toll_free") and r.reason.endswith("letters_read_as_digits")
+
+
+def test_letters_are_only_read_as_digits_for_toll_free_and_premium(checker):
+    assert checker.check("907-202-CALL").reason == "letters_in_number"
+    assert checker.check("1-900-555-HELP").type in ("premium", "invalid")
+
+
+@pytest.mark.parametrize("raw", ["907-202-1234 Joe's", "907-202-1234 O'Brien", "Order #9072021234", "Joe Smith 907.202.1234"])
+def test_words_dropped_from_the_edges_are_flagged(checker, raw):
+    r = checker.check(raw)
+    assert r.e164 == "+19072021234" and "words_removed" in r.reason
+
+
+@pytest.mark.parametrize("raw", ["cell: 907-202-1234", "cell:907-202-1234", "+1 907 202 1234 (fax)", "Tel. 907-202-1234",
+                                 "907-202-1234 mobile", "tel:+1-907-202-1234;phone-context=example.com"])
+def test_plain_labels_are_dropped_without_a_flag(checker, raw):
+    r = checker.check(raw)
+    assert (r.e164, r.reason) == ("+19072021234", "original_assignment_wireless_carrier")
+
+
+@pytest.mark.parametrize("raw", ["907-202-1234\n907-200-9999", "907-202-1234\t907-200-9999", "907-202-1234 & 907-200-9999"])
+def test_several_numbers_split_on_newline_tab_and_ampersand(checker, raw):
+    r = checker.check(raw)
+    assert r.e164 == "+19072021234" and r.reason.endswith("first_of_several_numbers_in_cell")
+
+
+@pytest.mark.parametrize("region,raw", [("GB", "0114 9807160"), ("GB", "0113 49612345"), ("JP", "011-49909514"),
+                                        ("IT", "011 4420794609"), ("GB", "011 44 7911 123456"), ("BR", "011 4420794609")])
+def test_011_is_not_a_dialling_prefix_where_it_is_an_area_code(table, region, raw):
+    r = Checker(region, table=table).check(raw)
+    assert r.country in (None, region), r                  # never reinterpreted as another country
+
+
+@pytest.mark.parametrize("region,area", [("GB", "0114"), ("GB", "0113"), ("GB", "0116"), ("JP", "011"), ("IT", "011")])
+def test_fuzz_011_typos_never_become_another_country(table, region, area):
+    import random
+    rng = random.Random(3)
+    c = Checker(region, table=table)
+    for _ in range(3000):
+        raw = area + " " + "".join(rng.choice("0123456789") for _ in range(rng.randrange(5, 10)))
+        r = c.check(raw)
+        assert r.country in (None, region), (raw, r)
+
+
+def test_real_local_numbers_with_011_still_work(table):
+    assert Checker("GB", table=table).check("0114 496 0123").e164 == "+441144960123"       # Sheffield (Ofcom drama range)
+    assert Checker("US", table=table).check("011 44 7911 123456").e164 == "+447911123456"   # from the US, 011 is the prefix
+
+
+def test_fuzz_us_typos_of_every_kind_stay_in_plus_one(checker):
+    import random
+    rng = random.Random(9)
+    for _ in range(4000):
+        d = list(f"907202{rng.randrange(10000):04d}")
+        op = rng.choice("idsx")
+        k = rng.randrange(len(d))
+        if op == "i":
+            d.insert(k, rng.choice("0123456789"))
+        elif op == "d":
+            d.insert(k, d[k])
+        elif op == "s" and k + 1 < len(d):
+            d[k], d[k + 1] = d[k + 1], d[k]
+        else:
+            del d[k]
+        r = checker.check("".join(d))
+        assert r.e164 is None or r.e164.startswith("+1"), ("".join(d), r)
