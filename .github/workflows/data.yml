@@ -6,9 +6,15 @@ on:
   schedule:
     - cron: "17 6 3 * *"
   workflow_dispatch:
+    inputs:
+      test_notice:
+        description: "Skip the rebuild and only test the step that tells a person a refresh is ready"
+        type: boolean
+        default: false
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 jobs:
   rebuild:
     runs-on: ubuntu-latest
@@ -20,14 +26,16 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[mcp,dev]"
       - name: Rebuild the table
+        if: ${{ !inputs.test_notice }}
         run: python -m openline.build_data --cache "$RUNNER_TEMP/nanp-cache"
       - name: The new table must pass the tests and the eval floors
+        if: ${{ !inputs.test_notice }}
         run: |
           pytest -q
           python evals/run_eval.py --check
-      - name: Push to a branch and open a pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Push to a branch
+        id: push
+        if: ${{ !inputs.test_notice }}
         run: |
           if git diff --quiet -- src/openline/data/nanp_blocks.txt.gz; then echo "no change"; exit 0; fi
           branch="data-refresh-$(date +%Y-%m)"
@@ -37,6 +45,28 @@ jobs:
           git add src/openline/data/nanp_blocks.txt.gz
           git commit -m "data: refresh the US/Canada block table ($(date +%Y-%m-%d))"
           git push --force origin "$branch"
-          gh pr create --title "Refresh the US/Canada block table" \
-            --body "Monthly rebuild from the public sources. Tests and eval floors passed on this table." \
-            --base main --head "$branch" || echo "Branch pushed; open the pull request by hand."
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Tell a person it is ready
+        # Tries a pull request first. Repositories often don't let GitHub Actions open pull requests
+        # (Settings > Actions > General), and this one doesn't, so the fallback is an issue with a
+        # one-click link. Either way a person reviews and merges; nothing lands on main by itself.
+        if: ${{ steps.push.outputs.branch || inputs.test_notice }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.push.outputs.branch || 'main' }}
+          TEST: ${{ inputs.test_notice }}
+        run: |
+          title="Refresh the US/Canada block table ($(date +%Y-%m))"
+          body="Monthly rebuild from the public sources. Tests and eval floors passed on this table."
+          if [ "$TEST" = "true" ]; then
+            title="[test] data refresh notice"
+            body="A test of the data workflow's notice step. Safe to close."
+          elif gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            echo "A pull request for $BRANCH is already open."; exit 0
+          elif gh pr create --title "$title" --body "$body" --base main --head "$BRANCH"; then
+            exit 0
+          fi
+          link="https://github.com/${GITHUB_REPOSITORY}/compare/main...${BRANCH}?expand=1"
+          gh issue create --title "$title" --body "$body
+
+          The refreshed table is on the branch \`$BRANCH\`. Open the pull request here: $link"
