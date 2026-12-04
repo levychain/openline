@@ -151,3 +151,11 @@ No must-fix. Both round-6 items were confirmed fixed. The critic fuzzed about 31
 Should-fix items it listed, fixed after the pass and so not re-reviewed: prices with a currency word next to them; two common Argentine mobile forms that the digits-match guard rejected; `check` now returns `could_not_read` for any cell that can't even be turned into text; negative scientific notation; `read_011_as_dialling_prefix` added to the flag lists agents read. Documented and left: the old Brazilian `0xx11` form is rejected, and a dotted whole number can be read as a phone number.
 
 Not covered by any round: a live Twilio call, a real `update-data` download, the monthly data workflow, and Windows and Linux for the changes after round 4 (GitHub stopped running CI on the private repository when its free minutes ran out).
+
+## After the reviews (2026-12-04)
+
+- The repository was made public. CI is green on Ubuntu, macOS and Windows, Python 3.10 to 3.14.
+- Added for the use cases in docs/use-cases.md, with tests but no critic review: `--exact-estimate`, `--exact-for non-mobile`, `--region-column`, the `phone_duplicate` column, `check -` on stdin.
+- The monthly data workflow was run once. It rebuilt the table, passed the tests and eval floors, and pushed a branch. It could not open a pull request (a repository setting), so it now falls back to opening an issue; that step was tested by itself.
+- Exact mode was run once against a live Twilio trial account with two public switchboard numbers. Both lookups returned and were mapped correctly. One of them (the White House switchboard) came back as VoIP where the free data says landline: a live case of the ported-number limit this project keeps pointing at.
+- `npx skills add levychain/openline` and the plugin's MCP server command were run from the public repository and work.

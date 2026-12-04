@@ -73,6 +73,8 @@ Jamaica, the Bahamas, Guam and about twenty other countries and territories shar
 
 Since 2003 people in the US can keep their number when they change provider, including from a landline to a mobile and back. The table can't see that. A number in a block first given to Verizon's landline company may ring an iPhone today. Canada has the same rule.
 
+A real example, from the one live test of exact mode (2026-12-04). The White House switchboard, 202-456-1111, sits in a block first assigned to Verizon's Washington landline company, so the free answer is `landline`, confidence 0.75. Twilio's live lookup says it is now an internet-phone line with a different carrier. Both answers are correct for what they measure. The free one tells you where the number started; only the live one tells you where it is today.
+
 The confidence values are how we rank the evidence, not measured accuracy. Nobody publishes a free list of ported numbers, so nobody can measure this for free, and openline doesn't pretend to. If the difference matters for a particular list, use exact mode.
 
 ## 4. Exact mode (optional, your key)

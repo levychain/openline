@@ -12,7 +12,7 @@ What openline handles, how, and what it can't do. If something here surprises yo
 6. **The data has a date.** The US/Canada table is a snapshot. Carriers get new blocks every week. `openline info` shows its age and `openline update-data` refreshes it.
 7. **Confidence is a prior.** The numbers rank the evidence (wireless block 0.85, incumbent 0.75, competitive carrier 0.6). They are not measured probabilities.
 8. **Not legal advice.** Line type is one input to calling and texting rules. Consent, do-not-call lists and reassigned numbers are separate.
-9. **Exact mode is Twilio only**, and it was tested against a stand-in server that copies Twilio's response format, not against a live paid account.
+9. **Exact mode is Twilio only.** Its tests use a stand-in server that copies Twilio's response format. It was run against a live Twilio trial account once, on 2026-12-04, with two numbers, and worked.
 10. **Installs follow the main branch.** `install.sh`, the plugin and `update-data` fetch the newest code and data from the repository, with no pinned version or checksum yet. Pin to a release tag if that matters to you.
 
 ## How the US/Canada data is collected, and where that gets tricky
