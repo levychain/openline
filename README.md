@@ -31,7 +31,7 @@ openline runs on your machine. In free mode no number ever leaves it.
 | --- | --- | --- |
 | **Free and reliable: most of the world** | Google's libphonenumber. Outside the US and Canada, most countries give mobiles and landlines their own number ranges | As good as the country's numbering plan. `+44 7400…` is a UK mobile, full stop |
 | **Free and approximate: US, Canada and the other +1 countries** | A bundled table of every block of 1,000 numbers, the company it was first assigned to, and whether that company is a mobile carrier, a phone company or an internet-phone wholesaler. (For Caribbean and Pacific +1 countries, libphonenumber's ranges, treated with the same caution) | The **original** line type. A number that was ported later (a landline moved to a mobile, a mobile moved to an app) still shows its old type. openline can't see that, and says so on every answer |
-| **Exact, with your own key** | Twilio Lookup, called with your `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, only when you pass `--exact` | Live and port-aware. Twilio bills you per lookup. This is the only mode that sends numbers anywhere |
+| **Exact, with your own key** | Twilio Lookup, called with your `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, only when you pass `--exact` | Live and port-aware. Twilio bills you per lookup. This is the only mode that sends numbers anywhere. Not yet run against a live Twilio account: it is tested against a stand-in that copies Twilio's response format |
 
 Every result is one of seven:
 
