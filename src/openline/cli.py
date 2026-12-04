@@ -15,7 +15,7 @@ import urllib.request
 from collections import Counter
 
 from . import __version__
-from .checker import Checker, LineResult
+from .checker import Checker, LineResult, normalise_region
 from .nanp import USER_DATA, default_table, reset_default, validate_file
 
 DATA_URL = "https://raw.githubusercontent.com/levychain/openline/main/src/openline/data/nanp_blocks.txt.gz"
@@ -25,7 +25,7 @@ SPLITS = ("mobile", "landline", "invalid", "other")
 
 def _checker(args) -> Checker:
     lookup = None
-    if getattr(args, "exact", False):
+    if getattr(args, "exact", False) and not getattr(args, "exact_estimate", False):
         from .lookup import LookupNotConfigured, twilio_from_env
         try:
             lookup = twilio_from_env()
@@ -33,7 +33,7 @@ def _checker(args) -> Checker:
             print(str(exc), file=sys.stderr)
             raise SystemExit(2)
     try:
-        return Checker(args.region, lookup=lookup)
+        return Checker(args.region, lookup=lookup, exact_for=getattr(args, "exact_for", "all"))
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2)
@@ -48,7 +48,13 @@ def _line(r: LineResult) -> str:
 
 def cmd_check(args) -> int:
     checker = _checker(args)
-    results = [checker.check(n) for n in args.numbers]
+    numbers = list(args.numbers)
+    if numbers == ["-"]:                                # one number per line on stdin: pbpaste | openline check -
+        numbers = [line.rstrip("\r\n") for line in sys.stdin if line.strip()]
+        if not numbers:
+            print("Nothing on stdin.", file=sys.stderr)
+            return 2
+    results = [checker.check(n) for n in numbers]
     if args.json or not sys.stdout.isatty():           # piped output (an agent, a script) is always JSON
         print(json.dumps([r.to_dict() for r in results] if len(results) > 1 else results[0].to_dict(), indent=2))
     else:
@@ -183,9 +189,16 @@ def cmd_csv(args) -> int:
         print(f"Couldn't tell which column holds the phone numbers. Columns: {header}\n"
               "Pick one with -c NAME (or -c 2 for the second column).", file=sys.stderr)
         return 2
+    region_col = None
+    if args.region_column:
+        hits = [i for i, h in enumerate(header) if h == args.region_column]
+        if not hits:
+            print(f"No column named '{args.region_column}'. Columns: {header}", file=sys.stderr)
+            return 2
+        region_col = hits[0]
     checker = _checker(args)
     taken = set(header)
-    names = [("phone_" + a if "phone_" + a not in taken else "openline_" + a) for a in ADDED]
+    names = [("phone_" + a if "phone_" + a not in taken else "openline_" + a) for a in ADDED + ["duplicate"]]
     out_header = header + names
     try:
         os.makedirs(out_dir, exist_ok=True)
@@ -195,17 +208,33 @@ def cmd_csv(args) -> int:
     except OSError as exc:
         print(f"Can't write to {out_dir}: {exc}. Pick another folder with -o.", file=sys.stderr)
         return 2
-    cache: dict[str, LineResult] = {}
+    cache: dict[tuple, LineResult] = {}
+    seen: set[str] = set()
+    duplicates = bad_regions = 0
+    would_send: dict[str, str] = {}
     counts: Counter[str] = Counter()
     buckets: dict[str, list[list]] = {s: [] for s in SPLITS}
     checked: list[list] = []
     for row in rows:
         cell = row[col]
-        if cell not in cache:
-            cache[cell] = checker.check(cell)
-        r = cache[cell]
+        region = None
+        if region_col is not None and row[region_col].strip():
+            try:                                        # a row's own country, when the list has one
+                region = normalise_region(row[region_col]) or "none"
+            except ValueError:
+                bad_regions += 1                        # not a country code: fall back to the default
+        if (cell, region) not in cache:
+            cache[(cell, region)] = checker.check(cell, region)
+        r = cache[(cell, region)]
         d = r.to_dict()
-        new = [_safe_cell(c) for c in row] + [("" if d[a] is None else _safe_cell(d[a])) for a in ADDED]
+        repeat = bool(r.e164) and r.e164 in seen        # same number as an earlier row, however it was written
+        if r.e164:
+            seen.add(r.e164)
+        duplicates += repeat
+        if checker.wants_lookup(r):
+            would_send[r.e164] = r.type
+        new = ([_safe_cell(c) for c in row] + [("" if d[a] is None else _safe_cell(d[a])) for a in ADDED]
+               + ["yes" if repeat else ""])
         checked.append(new)
         counts[r.type] += 1
         buckets[r.type if r.type in ("mobile", "landline", "invalid") else "other"].append(new)
@@ -219,14 +248,28 @@ def cmd_csv(args) -> int:
     dump("checked", checked)
     for s in SPLITS:
         dump(s, buckets[s])
-    summary = {"rows": len(rows), "column": header[col], "counts": dict(counts), "folder": out_dir,
+    summary = {"rows": len(rows), "column": header[col], "counts": dict(counts), "unique_numbers": len(seen),
+               "duplicate_rows": duplicates, "folder": out_dir,
                "files": ["checked.csv"] + [s + ".csv" for s in SPLITS]}
+    if bad_regions:
+        summary["rows_with_unreadable_country"] = bad_regions
+    if args.exact_estimate:
+        summary["exact_mode_would_look_up"] = len(would_send)
+        summary["exact_mode_would_look_up_by_type"] = dict(Counter(would_send.values()))
     if args.json:
         print(json.dumps(summary, indent=2))
     else:
         print(f"Checked {len(rows):,} rows from column '{header[col]}': "
               + ", ".join(f"{n:,} {t}" for t, n in counts.most_common()))
         print(f"Wrote checked.csv, mobile.csv, landline.csv, invalid.csv and other.csv to {out_dir}")
+        if duplicates:
+            print(f"{duplicates:,} rows repeat a number from an earlier row (marked in the phone_duplicate column).")
+        if bad_regions:
+            print(f"{bad_regions:,} rows had a country that isn't a two-letter code; the default was used for them.")
+        if args.exact_estimate:
+            by = ", ".join(f"{n:,} {t}" for t, n in Counter(would_send.values()).most_common())
+            print(f"Exact mode would look up {len(would_send):,} numbers with your Twilio key ({by or 'none'}). "
+                  "Nothing was sent.")
         if counts["mobile"] + counts["landline"] + counts["voip"]:
             print("US and Canada answers show who the number was first assigned to. Numbers ported "
                   "since then can differ; see `openline info`.")
@@ -308,9 +351,12 @@ def main(argv=None) -> int:
         sp.add_argument("--exact", action="store_true",
                         help="also ask Twilio Lookup, with YOUR key (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN), about "
                              "US/Canada and unknown numbers. Sends those numbers to Twilio and Twilio bills you.")
+        sp.add_argument("--exact-for", choices=["all", "non-mobile"], default="all",
+                        help="with --exact: 'non-mobile' skips numbers in wireless-carrier blocks and only "
+                             "confirms landline, VoIP and unknown answers (fewer paid lookups)")
 
     c = sub.add_parser("check", help="check one or more numbers")
-    c.add_argument("numbers", nargs="+")
+    c.add_argument("numbers", nargs="+", help="numbers to check, or - to read one per line from stdin")
     c.add_argument("--json", action="store_true", help="print full JSON results")
     common(c)
     c.set_defaults(func=cmd_check)
@@ -320,6 +366,10 @@ def main(argv=None) -> int:
     b.add_argument("-c", "--column", help="the phone column, by name or position (default: found from the header and cells)")
     b.add_argument("-o", "--output-dir", help="folder for the new files (default: <input name>_openline next to the input)")
     b.add_argument("--json", action="store_true", help="print the summary as JSON")
+    b.add_argument("--region-column", metavar="NAME",
+                   help="a column holding each row's two-letter country, used for that row's numbers with no country code")
+    b.add_argument("--exact-estimate", action="store_true",
+                   help="count how many numbers --exact would send to Twilio, without sending anything (no key needed)")
     common(b)
     b.set_defaults(func=cmd_csv)
 

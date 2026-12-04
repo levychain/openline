@@ -145,7 +145,7 @@ def test_csv_adds_columns_and_splits(tmp_path, capsys):
     assert len(rows) == 9
     assert list(rows[0])[:3] == ["Name", "Phone", "Notes"]
     assert list(rows[0])[3:] == ["phone_e164", "phone_valid", "phone_country", "phone_type", "phone_carrier",
-                                 "phone_source", "phone_confidence", "phone_reason"]
+                                 "phone_source", "phone_confidence", "phone_reason", "phone_duplicate"]
     assert [r["phone_type"] for r in rows] == ["mobile", "landline", "mobile", "invalid", "invalid", "voip",
                                                "invalid", "toll_free", "mobile"]
     assert rows[0]["phone_e164"] == "+19072021234" and rows[0]["Phone"] == "(907) 202-1234"
@@ -538,3 +538,57 @@ def test_csv_leaves_no_file_behind_when_it_stops_early(tmp_path, capsys):
         cli.main(["csv", src, "-o", str(tmp_path / "out"), "-r", "zz"])
     capsys.readouterr()
     assert not (tmp_path / "out").exists() or os.listdir(tmp_path / "out") == []
+
+
+# ---------------------------------------------------------------- built for the use cases in docs/use-cases.md
+
+def test_check_reads_numbers_from_stdin(capsys, monkeypatch):
+    import io
+    monkeypatch.setattr("sys.stdin", io.StringIO("907-202-1234\n\n+44 7911 123456\nbanana\n"))
+    code, out, _ = run(capsys, "check", "-")
+    assert code == 1 and [r["type"] for r in json.loads(out)] == ["mobile", "mobile", "invalid"]
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert run(capsys, "check", "-")[0] == 2
+
+
+def test_csv_marks_duplicates_by_number_not_by_spelling(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n(907) 202-1234\n+1 907 202 1234\n907-200-1234\nbanana\nbanana\n")
+    code, out, _ = run(capsys, "csv", src, "--json")
+    summary = json.loads(out)
+    assert (summary["unique_numbers"], summary["duplicate_rows"]) == (2, 2)
+    assert [r["phone_duplicate"] for r in read(tmp_path / "l_openline" / "checked.csv")] == ["", "yes", "yes", "", "", ""]
+
+
+def test_csv_region_column_gives_each_row_its_own_country(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone,country\n07911 123456,GB\n030 123456,de\n907-202-1234,US\n907-202-1234,\n"
+                                    "0412 345 678,Australia\n447911123456,none\n")
+    code, out, _ = run(capsys, "csv", src, "--region-column", "country", "--json")
+    rows = read(tmp_path / "l_openline" / "checked.csv")
+    assert [r["phone_country"] for r in rows] == ["GG", "DE", "US", "US", "", "GG"]
+    assert json.loads(out)["rows_with_unreadable_country"] == 1          # "Australia" is not a code
+    assert run(capsys, "csv", src, "--region-column", "nope")[0] == 2
+
+
+def test_exact_estimate_counts_without_a_key_or_a_lookup(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n(907) 202-1234\n907-200-1234\n907-202-7234\n+44 7911 123456\n"
+                                    "+1 800 555 0199\nbanana\n+52 55 1234 5678\n")
+    code, out, _ = run(capsys, "csv", src, "--exact-estimate", "--json")
+    s = json.loads(out)
+    assert code == 0 and s["exact_mode_would_look_up"] == 4               # 3 US numbers (one twice) + 1 unknown
+    assert s["exact_mode_would_look_up_by_type"] == {"mobile": 1, "landline": 1, "voip": 1, "unknown": 1}
+    code, out, _ = run(capsys, "csv", src, "--exact-estimate", "--exact-for", "non-mobile", "--json", "-o", str(tmp_path / "o2"))
+    assert json.loads(out)["exact_mode_would_look_up"] == 3
+    # --exact together with --exact-estimate still sends nothing and needs no key
+    code, out, err = run(capsys, "csv", src, "--exact", "--exact-estimate", "-o", str(tmp_path / "o3"))
+    assert code == 0 and "Nothing was sent" in out
+
+
+def test_exact_for_non_mobile_skips_wireless_blocks(tmp_path, capsys, monkeypatch):
+    calls = []
+    import openline.lookup as lookup
+    monkeypatch.setattr(lookup, "twilio_from_env", lambda: (lambda n: calls.append(n) or {"type": "mobile", "provider": "twilio"}))
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n907-200-1234\n907-202-7234\n")
+    assert run(capsys, "csv", src, "--exact", "--exact-for", "non-mobile")[0] == 0
+    assert sorted(calls) == ["+19072001234", "+19072027234"]
+    rows = read(tmp_path / "l_openline" / "checked.csv")
+    assert [r["phone_source"] for r in rows] == ["nanp_block", "user_lookup", "user_lookup"]

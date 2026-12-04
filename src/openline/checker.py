@@ -315,11 +315,20 @@ def company_answer(company_type: str, company: str) -> tuple[str, float, str]:
 
 
 class Checker:
-    def __init__(self, default_region: str | None = "US", table: BlockTable | None = None, lookup=None):
-        """`lookup` is an optional callable(e164) -> dict used for the paid exact mode."""
+    def __init__(self, default_region: str | None = "US", table: BlockTable | None = None, lookup=None,
+                 exact_for: str = "all"):
+        """`lookup` is an optional callable(e164) -> dict used for the paid exact mode.
+
+        `exact_for` says which free answers are worth paying to confirm: "all" (every US/Canada
+        number and every unknown) or "non-mobile" (skip numbers in wireless-carrier blocks, which
+        rarely move to a landline: the cheap way to find landlines that were ported to mobiles).
+        """
+        if exact_for not in ("all", "non-mobile"):
+            raise ValueError("exact_for must be 'all' or 'non-mobile'")
         self.default_region = normalise_region(default_region)
         self.table = table or default_table()
         self.lookup = lookup
+        self.exact_for = exact_for
         self._lookup_cache: dict[str, dict] = {}     # one paid lookup per number, however it was written
         self._lookup_failures = 0
 
@@ -342,7 +351,6 @@ class Checker:
             return _invalid(original, problem)
         if not _HAS_DIGIT.search(text):
             return _invalid(original, "not_a_number")
-        region = normalise_region(region) if region else self.default_region
         text, several = first_number(text)
         if _EXT_ONLY.match(text):
             return _invalid(original, "not_a_number")
@@ -430,9 +438,17 @@ class Checker:
         if note:
             result.reason += "; " + note
             result.confidence = min(result.confidence, CONF_GUESSED_PLUS)
-        if self.lookup and result.valid and (result.source == "nanp_block" or result.type == "unknown"):
+        if self.lookup and self.wants_lookup(result):
             result = self._exact(result)
         return result
+
+    def wants_lookup(self, result: LineResult) -> bool:
+        """Would exact mode send this number to the paid lookup? Used for the real thing and for estimates."""
+        if not result.valid or result.source == "user_lookup":
+            return False
+        if not (result.source == "nanp_block" or result.type == "unknown"):
+            return False                            # a country's ranges already settled it
+        return not (self.exact_for == "non-mobile" and result.type == "mobile")
 
     def _nanp(self, original: str, e164: str, country: str | None, ext: str | None) -> LineResult:
         block = self.table.lookup(e164[2:])

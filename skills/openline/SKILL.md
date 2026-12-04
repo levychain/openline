@@ -38,7 +38,7 @@ If `openline` isn't installed, run `curl -fsSL https://raw.githubusercontent.com
 openline csv leads.csv --json
 ```
 
-Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. If every number carries its country code but the plus signs are missing (`447400123456`), use `-r none`. Add `-c "Column Name"` if the phone column wasn't found. The output folder is `<file name>_openline/` next to the input.
+Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. If every number carries its country code but the plus signs are missing (`447400123456`), use `-r none`. Add `-c "Column Name"` if the phone column wasn't found. If the list has a column of two-letter country codes and numbers in local format, add `--region-column "Country"` so each row is read in its own country. The output folder is `<file name>_openline/` next to the input.
 
 It is fast (about 15,000 rows a second) and offline, so there's no need to sample first or run in the background.
 
@@ -73,6 +73,8 @@ If openline stops with "Couldn't tell which column holds the phone numbers", sho
 
 Then offer one next step, whichever fits:
 
-- If the user needs certainty for US or Canada (for example before texting a large list): exact mode uses their own Twilio key and costs them Twilio's per-lookup price. See the `ask-openline` skill. Never turn it on without the user asking for it.
+- If the user needs certainty for US or Canada (for example before calling with a dialer): exact mode uses their own Twilio key and costs them Twilio's per-lookup price. Run `openline csv <file> --exact-estimate` first: it sends nothing, needs no key, and says how many numbers would be looked up. Tell the user that count before anything is spent. See the `ask-openline` skill. Never turn exact mode on without the user asking for it.
+- If the user plans to call (not text) US numbers under rules that treat mobiles differently: say plainly that `landline.csv` is not a cleared list, because a landline number ported to a mobile still looks like a landline in free data. `mobile.csv` can be trusted as mobile; landlines need exact mode.
+- If `duplicate_rows` in the summary isn't zero: mention it. The `phone_duplicate` column marks them; don't remove rows unless asked.
 - If many rows are `invalid` with reason `too_short`, `too_long` or `not_in_numbering_plan`: the list probably needs a different `-r` country. A reason like `valid_with_a_plus_as_GB` says which.
 - If reasons include `first_of_several_numbers_in_cell`, `words_removed`, `letters_read_as_digits`, `assumed_missing_plus` `read_00_as_dialling_prefix` or `read_011_as_dialling_prefix`: tell the user how many, because openline had to interpret those cells. `letters_in_number` in `invalid.csv` means a cell had text mixed into the digits: worth a look by hand.

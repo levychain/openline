@@ -67,6 +67,8 @@ Only when the user asks for certainty and accepts the cost. Never turn it on by 
 openline csv leads.csv --exact
 ```
 
+Before spending anything, show the user the count: `openline csv leads.csv --exact-estimate` sends nothing and needs no key. To spend less, `--exact-for non-mobile` skips numbers in wireless-carrier blocks (moving a mobile number to a landline is unusual, though openline has no data to put a figure on it) and confirms only the landline, VoIP and unknown answers.
+
 Only US/Canada numbers and `unknown` numbers are sent to Twilio, because those are the ones the free data can't settle. Numbers already answered by a country's number ranges stay offline. Twilio bills the user's account per lookup; tell them to check Twilio's current Lookup pricing and the row count before a big run. Results from Twilio have `source` = `user_lookup`.
 
 For the MCP server, exact mode is on only if the user adds `OPENLINE_EXACT=1` and the two Twilio variables to the server's `env` in their config.

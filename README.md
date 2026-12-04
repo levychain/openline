@@ -65,6 +65,18 @@ openline csv leads.csv
 
 That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `landline.csv`, `invalid.csv` and `other.csv` into a new folder. Your file isn't touched: openline refuses to run if an output would land on top of it.
 
+## What people use it for
+
+| Job | Fit | Run |
+| --- | --- | --- |
+| Take landlines out of an SMS list | Best fit: errors are cheap here | `openline csv leads.csv`, send to `mobile.csv` |
+| Shrink the bill for a paid, port-aware lookup | Strong: only the uncertain numbers get sent | `openline csv leads.csv --exact-estimate`, then `--exact --exact-for non-mobile` |
+| Decide which numbers a dialer may call | Partial: trust `mobile`, don't treat `landline` as cleared without exact mode | See the guide |
+| Clean a CRM export: one format, bad numbers out, duplicates marked | Good | `openline csv contacts.csv --region-column Country` |
+| Flag VoIP numbers at signup | Limited: one signal among several | `from openline import check` |
+
+The reasoning behind each row, and what openline is not for, is in [use cases](https://github.com/levychain/openline/blob/main/docs/use-cases.md).
+
 ## Why use it?
 
 In the US, the rules for calling and texting treat mobiles and landlines differently, and a text sent to a landline goes nowhere. So before a campaign you sort the list. Lookup services charge for every number, and most of what they tell you is public: which carrier a block of numbers was handed to is published by the numbering administrators.
@@ -94,6 +106,6 @@ These are agreement rates on original assignment, not real-world accuracy. The r
 
 ## Docs
 
-[How it works](https://github.com/levychain/openline/blob/main/docs/how-it-works.md) · [Edge cases and limits](https://github.com/levychain/openline/blob/main/docs/edge-cases.md) · [Data sources](https://github.com/levychain/openline/blob/main/docs/data-sources.md) · [CLI and Python](https://github.com/levychain/openline/blob/main/docs/cli.md) · [MCP server](https://github.com/levychain/openline/blob/main/docs/mcp.md) · [Eval report](https://github.com/levychain/openline/blob/main/evals/report.md) · [Contributing](https://github.com/levychain/openline/blob/main/CONTRIBUTING.md)
+[Use cases](https://github.com/levychain/openline/blob/main/docs/use-cases.md) · [How it works](https://github.com/levychain/openline/blob/main/docs/how-it-works.md) · [Edge cases and limits](https://github.com/levychain/openline/blob/main/docs/edge-cases.md) · [Data sources](https://github.com/levychain/openline/blob/main/docs/data-sources.md) · [CLI and Python](https://github.com/levychain/openline/blob/main/docs/cli.md) · [MCP server](https://github.com/levychain/openline/blob/main/docs/mcp.md) · [Eval report](https://github.com/levychain/openline/blob/main/evals/report.md) · [Contributing](https://github.com/levychain/openline/blob/main/CONTRIBUTING.md)
 
 MIT licensed. Use it, fork it, ship it.
