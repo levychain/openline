@@ -592,3 +592,17 @@ def test_exact_for_non_mobile_skips_wireless_blocks(tmp_path, capsys, monkeypatc
     assert sorted(calls) == ["+19072001234", "+19072027234"]
     rows = read(tmp_path / "l_openline" / "checked.csv")
     assert [r["phone_source"] for r in rows] == ["nanp_block", "user_lookup", "user_lookup"]
+
+
+def test_exact_run_reports_how_many_lookups_were_made_and_changed(tmp_path, capsys, monkeypatch):
+    import openline.lookup as lookup
+    answers = {"+19072001234": "mobile", "+19072027234": "voip"}          # the first was ported; the second is unchanged
+    monkeypatch.setattr(lookup, "twilio_from_env", lambda: (lambda n: {"type": answers[n], "provider": "twilio"}))
+    src = write(tmp_path / "l.csv", "phone\n907-200-1234\n(907) 200-1234\n907-202-7234\n907-202-1234\n+44 7911 123456\n")
+    code, out, _ = run(capsys, "csv", src, "--exact", "--exact-for", "non-mobile")
+    assert code == 0
+    assert "Looked up 2 numbers live with your Twilio key; 1 came back as a different type" in out
+    assert "phone_source = user_lookup" in out and "Numbers ported since then can differ" not in out
+    code, out, _ = run(capsys, "csv", src, "--exact", "--exact-for", "non-mobile", "--json", "-o", str(tmp_path / "o2"))
+    s = json.loads(out)
+    assert (s["live_lookups"], s["live_lookups_that_changed_the_type"], s["live_lookups_failed"]) == (2, 1, 0)

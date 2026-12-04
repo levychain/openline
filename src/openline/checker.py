@@ -330,6 +330,9 @@ class Checker:
         self.lookup = lookup
         self.exact_for = exact_for
         self._lookup_cache: dict[str, dict] = {}     # one paid lookup per number, however it was written
+        self.lookups_made = 0                        # paid lookups that returned (what the user is billed for)
+        self.lookups_changed = 0                     # of those, how many gave a different type than the free data
+        self.lookups_failed = 0
         self._lookup_failures = 0
 
     def check(self, raw, region: str | None = None) -> LineResult:
@@ -481,10 +484,14 @@ class Checker:
                 found = self.lookup(free.e164)
             except Exception as exc:               # the paid lookup failing must never lose the free answer
                 self._lookup_failures += 1
+                self.lookups_failed += 1
                 free.reason += f"; exact_lookup_failed ({type(exc).__name__})"
                 return free
             self._lookup_failures = 0
             self._lookup_cache[free.e164] = found
+            self.lookups_made += 1
+            if found.get("type") in TYPES and found.get("type") not in ("unknown", "invalid", free.type):
+                self.lookups_changed += 1
         kind = found.get("type")
         if kind not in TYPES or kind in ("unknown", "invalid"):
             free.reason += "; exact_lookup_had_no_answer"

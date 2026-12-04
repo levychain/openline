@@ -253,6 +253,10 @@ def cmd_csv(args) -> int:
                "files": ["checked.csv"] + [s + ".csv" for s in SPLITS]}
     if bad_regions:
         summary["rows_with_unreadable_country"] = bad_regions
+    if checker.lookup:
+        summary["live_lookups"] = checker.lookups_made
+        summary["live_lookups_that_changed_the_type"] = checker.lookups_changed
+        summary["live_lookups_failed"] = checker.lookups_failed
     if args.exact_estimate:
         summary["exact_mode_would_look_up"] = len(would_send)
         summary["exact_mode_would_look_up_by_type"] = dict(Counter(would_send.values()))
@@ -270,7 +274,13 @@ def cmd_csv(args) -> int:
             by = ", ".join(f"{n:,} {t}" for t, n in Counter(would_send.values()).most_common())
             print(f"Exact mode would look up {len(would_send):,} numbers with your Twilio key ({by or 'none'}). "
                   "Nothing was sent.")
-        if counts["mobile"] + counts["landline"] + counts["voip"]:
+        if checker.lookup:
+            print(f"Looked up {checker.lookups_made:,} numbers live with your Twilio key; "
+                  f"{checker.lookups_changed:,} came back as a different type than the free data said."
+                  + (f" {checker.lookups_failed:,} lookups failed and kept the free answer." if checker.lookups_failed else ""))
+            print("Rows with phone_source = user_lookup are live answers. The rest show who the number was "
+                  "first assigned to.")
+        elif counts["mobile"] + counts["landline"] + counts["voip"]:
             print("US and Canada answers show who the number was first assigned to. Numbers ported "
                   "since then can differ; see `openline info`.")
     return 0
