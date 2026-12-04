@@ -1,3 +1,5 @@
+<img width="100%" alt="openline: mobile or landline? Let your agent check" src="https://raw.githubusercontent.com/levychain/openline/main/assets/hero.png" />
+
 # openline
 
 A free, open-source phone checker your agent can run. Find out which numbers on a list are mobiles, which are landlines and which can't exist, before you text or call, without paying per number. Think Twilio Lookup or a line-type API, minus the bill for most of the work.
