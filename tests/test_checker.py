@@ -661,3 +661,96 @@ def test_plus_hint_only_for_bare_digits(checker):
     assert checker.check("447911123456").reason == "too_long; valid_with_a_plus_as_GG"
     assert checker.check("202-456-11112").reason == "too_long"
     assert checker.check("(907) 202-12345").reason == "too_long"
+
+
+# ---------------------------------------------------------------- review round 5
+
+@pytest.mark.parametrize("region,raw,first", [
+    ("DE", "Tel. 0221/9876543, Fax 0221/1234567", "+492219876543"),
+    ("DE", "089/2345678, 089/2345679", "+49892345678"),
+    ("AT", "01/5123456, 0664/1234567", "+4315123456"),
+    ("DE", "030/123456", "+4930123456"),
+])
+def test_area_slash_number_is_one_number(table, region, raw, first):
+    r = Checker(region, table=table).check(raw)
+    assert r.e164 == first, r
+
+
+def test_a_cell_with_several_numbers_gives_the_first_or_nothing(table):
+    """Property: two valid numbers joined by any separator -> the first one, or invalid. Never a third number."""
+    import random
+    rng = random.Random(17)
+    seps = [", ", " / ", "/", "; ", " | ", "\n", " or ", " - ", "  ", ",", " & "]
+    for region in ("US", "DE", "AT", "GB", "FR", "IT", "JP", "AU", "BR", "ES", "IN", "ZA", "MX", "NL"):
+        c = Checker(region, table=table)
+        pool = []
+        for t in (T.MOBILE, T.FIXED_LINE):
+            ex = phonenumbers.example_number_for_type(region, t)
+            if ex is None:
+                continue
+            nsn = str(ex.national_number)
+            for _ in range(40):
+                cand = phonenumbers.parse("+" + str(ex.country_code) + nsn[:-4] + f"{rng.randrange(10000):04d}", None)
+                if phonenumbers.is_valid_number(cand) and not (region == "US"):
+                    pool.append(cand)
+        if region == "US":
+            pool = [phonenumbers.parse(f"+1907202{rng.randrange(8000):04d}", None) for _ in range(40)]
+        for _ in range(150):
+            a, b = rng.choice(pool), rng.choice(pool)
+            fmt = rng.choice([phonenumbers.PhoneNumberFormat.NATIONAL, phonenumbers.PhoneNumberFormat.INTERNATIONAL])
+            sa, sb = phonenumbers.format_number(a, fmt), phonenumbers.format_number(b, fmt)
+            if region in ("DE", "AT") and rng.random() < 0.5:        # 0221 9876543 -> 0221/9876543
+                sa, sb = sa.replace(" ", "/", 1), sb.replace(" ", "/", 1)
+            raw = sa + rng.choice(seps) + sb
+            r = c.check(raw)
+            want = phonenumbers.format_number(a, phonenumbers.PhoneNumberFormat.E164)
+            assert r.e164 in (None, want), (region, raw, r)
+
+
+@pytest.mark.parametrize("raw", ["20245611.00", "80073407.00", "2024561111,00", "5207029122,44", "9072021.5", "3012345.00"])
+def test_decimal_amounts_are_prices(checker, raw):
+    r = checker.check(raw)
+    assert (r.type, r.reason) == ("invalid", "looks_like_a_price")
+
+
+@pytest.mark.parametrize("region,raw", [("ES", "011 44 20 7946 0018"), ("RU", "00 495 123 4567"), ("SG", "0018007873299"),
+                                        ("PL", "0049 30 123456"), ("MX", "011 44 20 7946 0018")])
+def test_another_countrys_prefix_is_never_read_outside_north_america(table, region, raw):
+    r = Checker(region, table=table).check(raw)
+    try:
+        plain = phonenumbers.parse(raw, region)
+        native = phonenumbers.region_code_for_number(plain) if phonenumbers.is_valid_number(plain) else None
+    except phonenumbers.NumberParseException:
+        native = None
+    assert r.country in (None, region, native), r
+
+
+def test_00_in_a_north_american_list_is_flagged_and_capped(checker):
+    r = checker.check("0044 7911 123456")
+    assert (r.e164, r.reason, r.confidence) == ("+447911123456", "mobile_range; read_00_as_dialling_prefix", 0.7)
+    r = checker.check("011 44 7911 123456")            # 011 is North America's own prefix: nothing assumed
+    assert (r.reason, r.confidence) == ("mobile_range", 0.95)
+    r = Checker("none", table=checker.table).check("0044 7911 123456")
+    assert r.reason == "mobile_range"
+
+
+def test_no_foreign_reading_of_00_goes_unflagged_in_plus_one(checker):
+    import random
+    rng = random.Random(4)
+    for _ in range(3000):
+        raw = "00" + f"{rng.randrange(200, 999)}{rng.randrange(200, 999)}{rng.randrange(10000):04d}"
+        r = checker.check(raw)
+        if r.valid:
+            assert "read_00_as_dialling_prefix" in r.reason and r.confidence <= 0.7, (raw, r)
+
+
+@pytest.mark.parametrize("region,raw", [("JP", "田中090-1234-5678"), ("RU", "Иван+79161234567"), ("US", "Joe9072021234"),
+                                        ("US", "example.com/9072021234/2320070")])
+def test_letters_of_any_alphabet_glued_to_a_number_are_not_dropped_silently(table, region, raw):
+    r = Checker(region, table=table).check(raw)
+    assert r.type == "invalid" or "words_removed" in r.reason, r
+
+
+def test_name_in_another_alphabet_with_a_space_is_flagged(table):
+    r = Checker("JP", table=table).check("田中 090-1234-5678")
+    assert r.e164 == "+819012345678" and "words_removed" in r.reason

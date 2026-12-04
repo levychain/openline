@@ -4,8 +4,6 @@ unknown or invalid. Runs offline. Nothing here sends a number anywhere.
 
 from __future__ import annotations
 
-import functools
-import random
 import re
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
@@ -31,7 +29,8 @@ CONF_NOT_ASSIGNED = 0.85     # no carrier holds the prefix, per the official rep
 CONF_GUESSED_PLUS = 0.7      # ceiling when we had to assume a missing "+"
 FRESH_DAYS = 60              # how long we trust "nobody holds this prefix"
 _INTERPRETATION_NOTES = {"words_removed", "letters_read_as_digits", "first_of_several_numbers_in_cell",
-                         "assumed_missing_plus"}
+                         "assumed_missing_plus", "read_00_as_dialling_prefix"}
+_GUESS_NOTES = {"assumed_missing_plus", "read_00_as_dialling_prefix"}
 MAX_LOOKUP_FAILURES = 3      # exact mode: stop calling the paid lookup after this many failures in a row
 
 _RANGE_TYPES = {
@@ -50,6 +49,7 @@ _RANGE_TYPES = {
 _SCI = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?[eE]\+?\d+\s*$")
 _FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0$")      # 12125550123.0, not a price like 800734071.00
 _CURRENCY = re.compile(r"[$\u00a3\u20ac\u00a5\u20b9\u20aa]")
+_DECIMAL_AMOUNT = re.compile(r"^[+-]?\d[\d ]*[.,]\d{1,2}$")      # 20245611.00, 2024561111,00
 _HAS_DIGIT = re.compile(r"\d")
 # Words people put next to a number: dropped at the edges of a cell without a flag.
 _LABEL_WORDS = {"fax", "home", "work", "office", "cell", "cellular", "cellphone", "mobile", "mob", "phone", "ph", "tel",
@@ -59,7 +59,7 @@ _LABEL_PREFIX = re.compile(r"(?i)^\s*(?:%s)\s*[.:#]+\s*(?=[+(\d])" % "|".join(so
 _EXT_WORD = re.compile(r"(?i)(?<![a-z])(?:extension|ext|x)(?=[\s.=:]*\d)")     # ext 5, x22, ext.345
 _EXT_TOKENS = {"ext", "ext.", "x", "extension"}
 _EXT_ONLY = re.compile(r"(?i)^\s*(?:extension|ext|x)[\s.:=#]*\d")
-_LETTER = re.compile(r"[A-Za-z]")
+_LETTER = re.compile(r"[^\W\d_]")            # a letter in any alphabet
 _PHONE_CONTEXT = re.compile(r"(?i);(?!ext=)[a-z-]+=[^;]*")                      # tel:...;phone-context=x
 _EDGE_PUNCT = ".,:;()[]{}\"'!?-\u2013\u2014"
 
@@ -110,18 +110,28 @@ def clean_cell(raw) -> tuple[str, str | None]:
     m = _FLOAT_TAIL.match(text)                   # 12125550123.0 (a number column read as float)
     if m:
         text = m.group(1)
+    elif _DECIMAL_AMOUNT.match(text):
+        return text, "looks_like_a_price"
     return text, None
 
 
-_SPLIT = re.compile(r"\s*(?:[,;/|&\n\r\t]|\bor\b|\band\b)\s*", re.I)
+# What separates two numbers in one cell. A slash only counts with a space on each side: in Germany
+# and Austria `0221/9876543` is ONE number (area code / subscriber), and cutting it there would
+# return a number that isn't in the cell.
+_SPLIT = re.compile(r"\s*(?:[,;|&\n\r\t]|\s/\s|\bor\b|\band\b)\s*", re.I)
 
 
 def first_number(text: str) -> tuple[str, bool]:
-    """`202 456 1111, 202 456 1112` -> the first number, and True. One number per cell is the norm."""
+    """`202 456 1111, 202 456 1112` -> the first number, and True. One number per cell is the norm.
+
+    The piece returned always starts where the cell's digits start, so it can only ever be the
+    first thing written there. If the first piece with digits isn't a full number, nothing is split.
+    """
     parts = [p for p in _SPLIT.split(text) if p]
-    with_digits = [p for p in parts if sum(c.isdigit() for c in p) >= 7]
-    if len(with_digits) >= 2:
-        return with_digits[0], True
+    with_digits = [p for p in parts if any(c.isdigit() for c in p)]
+    full = [p for p in with_digits if sum(c.isdigit() for c in p) >= 7]
+    if len(full) >= 2 and with_digits[0] is full[0]:
+        return full[0], True
     return text, False
 
 
@@ -150,44 +160,6 @@ def strip_edge_words(text: str) -> tuple[str, bool]:
     return " ".join(tokens[i:j]).strip(" ,;:"), any(w not in _LABEL_WORDS for w in dropped)
 
 
-def _foreign_prefix_is_unambiguous(region: str | None, prefix: str) -> bool:
-    """May `00...` / `011...` be read as another country's international dialling prefix?
-
-    Yes when there is no default country. With one, only if its people don't write local numbers
-    with that leading digit at all (North America: no local number starts with 0). Where local
-    numbers start with 0 (most of the world), `00...` that isn't the country's own international
-    prefix is as likely a doubled zero as a foreign prefix, so it is left alone. The country's own
-    prefix (00 in Europe, 0011 in Australia, 011 in North America) is handled by libphonenumber.
-    """
-    if region is None:
-        return True
-    meta = phonenumbers.PhoneMetadata.metadata_for_region(region, None)
-    if meta is None or (meta.national_prefix or "").startswith(prefix[0]):
-        return False
-    return not _own_numbers_can_start_with(region, prefix)
-
-
-@functools.lru_cache(maxsize=None)
-def _own_numbers_can_start_with(region: str, prefix: str) -> bool:
-    """Can a national number of this country begin with these digits (as 011x area codes do in the UK,
-    Italy, Japan and Brazil)? If so, the digits can't be trusted to be another country's dialling prefix."""
-    meta = phonenumbers.PhoneMetadata.metadata_for_region(region, None)
-    if meta is None:
-        return True
-    national_prefix = meta.national_prefix or ""
-    lead = prefix[len(national_prefix):] if national_prefix and prefix.startswith(national_prefix) else prefix
-    if not lead:
-        return True
-    pattern = re.compile(meta.general_desc.national_number_pattern or "")
-    rng = random.Random(0)
-    lengths = [n for n in (meta.general_desc.possible_length or range(6, 13)) if n > len(lead)]
-    for n in lengths:
-        for _ in range(400):
-            if pattern.fullmatch(lead + "".join(rng.choice("0123456789") for _ in range(n - len(lead)))):
-                return True
-    return False
-
-
 def normalise_region(region: str | None) -> str | None:
     """Two-letter country for numbers with no country code. None / "" / "none" mean: no default."""
     code = (region or "").strip().upper()
@@ -198,6 +170,18 @@ def normalise_region(region: str | None) -> str | None:
         raise ValueError(f"'{region}' is not a country code openline knows. Use a two-letter code such as US, GB, "
                          "DE or AU, or 'none' if every number has its country code.")
     return code
+
+
+def _foreign_prefix_allowed(region: str | None) -> bool:
+    """May `00...` be read as another country's international dialling prefix?
+
+    Only with no default country, or in North America (+1), where no local number starts with 0 and
+    `0044 20...` is how people copy a European number. Everywhere else a leading `00` or `011` that
+    isn't the country's own international prefix is as likely a doubled zero or an area code
+    (011 is Sheffield, Turin, Sapporo, Sao Paulo), so it is left alone. A country's own prefix
+    (00 in Europe, 0011 in Australia, 011 in North America) is handled by libphonenumber itself.
+    """
+    return region is None or phonenumbers.country_code_for_region(region) == 1
 
 
 def _vanity_is_stable(text: str, region: str | None) -> bool:
@@ -238,14 +222,15 @@ def _parse(text: str, region: str | None):
         for prefix, idd_region in (("00", "GB"), ("011", "US")):
             # Only when the default country's own numbers can't start this way: 0114... is Sheffield in
             # the UK, so with -r GB it must never be read as "011 + Germany".
-            if digits.startswith(prefix) and idd_region != region and _foreign_prefix_is_unambiguous(region, prefix):
+            if digits.startswith(prefix) and idd_region != region and _foreign_prefix_allowed(region):
                 try:
                     alt = phonenumbers.parse(text, idd_region, keep_raw_input=True)
                 except phonenumbers.NumberParseException:
                     continue
                 if (alt.country_code_source == phonenumbers.CountryCodeSource.FROM_NUMBER_WITH_IDD
                         and phonenumbers.is_valid_number(alt)):
-                    return alt, ""
+                    # With a default country this is a reading, not a fact: say so (and it caps confidence).
+                    return alt, "" if region is None else "read_00_as_dialling_prefix"
         # A full international number with the plus dropped, as CRMs often export it: 447911123456.
         if len(digits) >= 11 and not digits.startswith("0"):
             try:
@@ -434,7 +419,7 @@ class Checker:
         # The live lookup settles the line type. It can't settle whether we read the cell right, so the
         # notes about that (words removed, first of several, guessed plus) and the guessed-plus cap stay.
         notes = [n for n in free.reason.split("; ")[1:] if n in _INTERPRETATION_NOTES]
-        confidence = min(0.98, CONF_GUESSED_PLUS) if "assumed_missing_plus" in notes else 0.98
+        confidence = min(0.98, CONF_GUESSED_PLUS) if _GUESS_NOTES & set(notes) else 0.98
         reason = "; ".join(["live_lookup_" + found.get("provider", "provider")] + notes)
         return LineResult(free.input, True, free.e164, free.country, kind, found.get("carrier") or free.carrier,
                           "user_lookup", confidence, reason, free.extension)

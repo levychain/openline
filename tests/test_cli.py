@@ -530,3 +530,11 @@ def test_partial_rebuild_with_explicit_output(tmp_path, capsys, monkeypatch):
     target = tmp_path / "partial.txt.gz"
     code, out, _ = run(capsys, "update-data", "--rebuild", "--npa", "907", "-o", str(target))
     assert code == 0 and target.exists() and not os.path.exists(nanp.USER_DATA)
+
+
+def test_csv_leaves_no_file_behind_when_it_stops_early(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone\n907-202-1234\n")
+    with pytest.raises(SystemExit):
+        cli.main(["csv", src, "-o", str(tmp_path / "out"), "-r", "zz"])
+    capsys.readouterr()
+    assert not (tmp_path / "out").exists() or os.listdir(tmp_path / "out") == []

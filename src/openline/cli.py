@@ -189,8 +189,9 @@ def cmd_csv(args) -> int:
     out_header = header + names
     try:
         os.makedirs(out_dir, exist_ok=True)
-        with open(outputs["checked"], "a", encoding="utf-8"):
-            pass
+        fd, probe = tempfile.mkstemp(dir=out_dir)      # can we write here? (and leave nothing behind)
+        os.close(fd)
+        os.unlink(probe)
     except OSError as exc:
         print(f"Can't write to {out_dir}: {exc}. Pick another folder with -o.", file=sys.stderr)
         return 2

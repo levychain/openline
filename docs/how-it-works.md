@@ -7,12 +7,12 @@ openline answers one question: what kind of line is this number? It never calls,
 The input is cleaned first, because spreadsheets damage phone numbers:
 
 - `12125550123.0` (a number column read as a decimal) loses the `.0`.
-- A cell with a currency sign, or a price-style `.00`, is refused (`looks_like_a_price`, `not_a_number`).
+- A cell with a currency sign or a decimal amount (`20245611.00`, `2024561111,44`) is refused as `looks_like_a_price`.
 - `1.2125550123E+10` is expanded back when every digit is still there.
 - `1.21E+10` is refused with `excel_scientific_notation_lost_digits`. Eight digits are gone and filling them with zeros would invent a number.
 - Quotes, `tel:` and `="..."` wrappers are stripped.
 
-Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). A country's own international dialling prefix always works (`011` from the US, `00` from Europe, `0011` from Australia). Another country's prefix (`0044…` in a US list) is accepted only where it can't be confused with a local number, which in practice means North America, where no local number starts with 0. Elsewhere it is left alone: with `-r GB`, `0114…` is Sheffield, and with `-r AU`, `00498…` is more likely a doubled zero than Germany, so neither is ever read as another country. A full international number with the plus missing (`447400123456`) is a hard case: in a US list it is far more likely a US number with a digit too many. So with a default region openline does not guess. The number is `invalid`, and the reason says what it would be with a plus (`too_long; valid_with_a_plus_as_GB`). If every number in a list carries its country code but no plus, pass `-r none`: then the digits are read as international, the reason gets `assumed_missing_plus`, and confidence is capped at 0.7.
+Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). A country's own international dialling prefix always works (`011` from the US, `00` from Europe, `0011` from Australia). Another country's prefix is accepted in exactly one case: `00…` with a North American default country, where no local number starts with 0. Even then it is marked as a reading (`read_00_as_dialling_prefix`, confidence capped at 0.7). Everywhere else it is left alone: with `-r GB`, `0114…` is Sheffield, and with `-r AU`, `00498…` is more likely a doubled zero than Germany. A full international number with the plus missing (`447400123456`) is a hard case: in a US list it is far more likely a US number with a digit too many. So with a default region openline does not guess. The number is `invalid`, and the reason says what it would be with a plus (`too_long; valid_with_a_plus_as_GB`). If every number in a list carries its country code but no plus, pass `-r none`: then the digits are read as international, the reason gets `assumed_missing_plus`, and confidence is capped at 0.7.
 
 The region must be a two-letter country code (`UK` is accepted for `GB`). Anything else stops with an error instead of quietly marking every number invalid.
 
@@ -20,7 +20,7 @@ Whole words at the start or end of a cell (`cell:`, `(fax)`, `Call`, a name) are
 
 Letters are read as keypad digits only for vanity numbers (`1-800-FLOWERS`, `1 800 555 HELP`): the result must be toll-free or premium whatever the letters spell, and the reason gets `letters_read_as_digits`. Letters anywhere else make the cell `invalid` (`letters_in_number`).
 
-If a cell holds several numbers (`a / b`, `a, b`, one per line), the first is checked and the reason gets `first_of_several_numbers_in_cell`.
+If a cell holds several numbers (`a / b`, `a, b`, one per line), the first is checked and the reason gets `first_of_several_numbers_in_cell`. `0221/9876543` is one number: a slash only separates numbers when it has a space on each side.
 
 Anything that doesn't fit a numbering plan is `invalid` with a reason: `too_short`, `too_long`, `invalid_country_code`, `not_in_numbering_plan`, `not_a_number`, `empty`.
 

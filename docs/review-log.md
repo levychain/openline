@@ -93,3 +93,24 @@ Both round-3 must-fix items were confirmed fixed. Fuzzing across eight default c
 | 1 | In countries whose own international prefix isn't `00` (Australia, Nigeria, Taiwan, Thailand), a local number typed with a doubled leading zero was read as "00 + another country" | Another country's dialling prefix is now only accepted where local numbers can't start with that digit at all (North America), or when there is no default country. A test mistypes example numbers for every region libphonenumber knows and checks that openline never lands in a different country than libphonenumber's own plain reading |
 
 Should-fix items addressed: exact mode keeps the notes about how a cell was read, and the guessed-plus cap; the speed claim now says about 15,000 rows a second; `.00` and currency signs are treated as prices; the "valid with a plus" hint is only given for bare digits; wording mismatches (32 carrier groups, what exact mode sends); the miss table shows one example per company; the table loader no longer juggles its lock.
+
+## Round 5 (2026-12-04): FAIL
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 6 |
+| honesty of claims | 7 |
+| eval method | 8 |
+| tests | 7 |
+| privacy and safety | 9 |
+
+The round-4 must-fix was confirmed. About 60,000 fuzzed non-phone inputs produced no number in another country and no unflagged valid answer with words in it.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A German or Austrian cell with two `area/number` entries was cut at the slash and returned the subscriber part as a number in another town (24% of such cells) | A slash separates numbers only with a space on each side, and the piece returned must start where the cell's digits start. A property test over 14 countries checks the answer is always the first number or `invalid` |
+
+Should-fix items addressed: decimal amounts (`20245611.00`, `2024561111,44`) are now refused as prices, as the docs said; another country's dialling prefix is read only for `00` in North America, where it is flagged and capped at 0.7, and nowhere else (it had been allowed in 119 countries, against the docs); letters in any alphabet glued to a number are no longer dropped silently; `csv` no longer leaves an empty file behind when it stops early.
+
+Pattern across rounds 2 to 5: every must-fix was a case of reading a messy cell too generously. The rules now in force are: never join digits across a word, never cut a number at a slash, never read a foreign prefix or missing plus without a flag and a confidence cap, and return `invalid` when in doubt.
