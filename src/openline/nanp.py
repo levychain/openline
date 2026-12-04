@@ -109,7 +109,9 @@ class BlockTable:
                 continue
             p = line.split("\t")
             kind = p[0]
-            if kind in ("P", "B") and len(p) >= 4:
+            if kind == "P" and len(p) >= 4 and "," not in p[3]:
+                self.prefixes[p[1] + p[2]] = p[3]
+            elif kind == "B" and len(p) >= 4 and p[3].count(",") == 9:      # a pooled row has exactly ten blocks
                 self.prefixes[p[1] + p[2]] = p[3]
             elif kind == "O" and len(p) >= 4:
                 self.ocns[p[1]] = (p[2], p[3])

@@ -114,3 +114,23 @@ The round-4 must-fix was confirmed. About 60,000 fuzzed non-phone inputs produce
 Should-fix items addressed: decimal amounts (`20245611.00`, `2024561111,44`) are now refused as prices, as the docs said; another country's dialling prefix is read only for `00` in North America, where it is flagged and capped at 0.7, and nowhere else (it had been allowed in 119 countries, against the docs); letters in any alphabet glued to a number are no longer dropped silently; `csv` no longer leaves an empty file behind when it stops early.
 
 Pattern across rounds 2 to 5: every must-fix was a case of reading a messy cell too generously. The rules now in force are: never join digits across a word, never cut a number at a slash, never read a foreign prefix or missing plus without a flag and a confidence cap, and return `invalid` when in doubt.
+
+## Round 6 (2026-12-04): FAIL
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 6 |
+| honesty of claims | 8 |
+| eval method | 8 |
+| tests | 7 |
+| privacy and safety | 9 |
+
+The round-5 must-fix was confirmed. Across about 145,000 fuzzed cells in 22 default countries the critic measured zero answers in the wrong country without a flag, and zero unflagged answers with words in the cell, apart from the extension defect below.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A scientific-notation cell of 28 digits or more (`1E+30`) raised an error and stopped the whole CSV or MCP batch | Oversized values are refused before the conversion, and `check` now turns any unexpected error on a cell into `invalid` (`could_not_read`) so one cell can't stop a run |
+| 2 | An extension that libphonenumber didn't read as one was joined into the number: `030 123456 ext 1-2` became `+493012345639812`, with `ext` turned into 398 | A final guard on every answer: its digits and its extension's digits must be the digits written in the cell, in order, and an extension must have a marker (and a marker must yield an extension). Tested for every region libphonenumber knows; 10,992 correctly written numbers in all formats still pass |
+
+Should-fix items addressed: amounts with thousands separators are prices (dotted French phone numbers are not); `011` with no default country is flagged; malformed pooled rows in a table are ignored; a missing comma in the agent-facing text; timing figure corrected.

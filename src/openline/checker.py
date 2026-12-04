@@ -29,8 +29,8 @@ CONF_NOT_ASSIGNED = 0.85     # no carrier holds the prefix, per the official rep
 CONF_GUESSED_PLUS = 0.7      # ceiling when we had to assume a missing "+"
 FRESH_DAYS = 60              # how long we trust "nobody holds this prefix"
 _INTERPRETATION_NOTES = {"words_removed", "letters_read_as_digits", "first_of_several_numbers_in_cell",
-                         "assumed_missing_plus", "read_00_as_dialling_prefix"}
-_GUESS_NOTES = {"assumed_missing_plus", "read_00_as_dialling_prefix"}
+                         "assumed_missing_plus", "read_00_as_dialling_prefix", "read_011_as_dialling_prefix"}
+_GUESS_NOTES = {"assumed_missing_plus", "read_00_as_dialling_prefix", "read_011_as_dialling_prefix"}
 MAX_LOOKUP_FAILURES = 3      # exact mode: stop calling the paid lookup after this many failures in a row
 
 _RANGE_TYPES = {
@@ -49,7 +49,9 @@ _RANGE_TYPES = {
 _SCI = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?[eE]\+?\d+\s*$")
 _FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0$")      # 12125550123.0, not a price like 800734071.00
 _CURRENCY = re.compile(r"[$\u00a3\u20ac\u00a5\u20b9\u20aa]")
-_DECIMAL_AMOUNT = re.compile(r"^[+-]?\d[\d ]*[.,]\d{1,2}$")      # 20245611.00, 2024561111,00
+# 20245611.00, 2024561111,00, 848.644.409,32, 1,234,567.89. Not 01.42.68.53.00 (a French phone number).
+_DECIMAL_AMOUNT = re.compile(r"^[+-]?(?:\d[\d ]*[.,]\d{1,2}|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2})$")
+_EXT_MARK = re.compile(r"(?i)(?<![^\W\d_])(?:extension|ext|x)(?![^\W\d_])|#|;ext=")     # any sign that an extension was meant
 _HAS_DIGIT = re.compile(r"\d")
 # Words people put next to a number: dropped at the edges of a cell without a flag.
 _LABEL_WORDS = {"fax", "home", "work", "office", "cell", "cellular", "cellphone", "mobile", "mob", "phone", "ph", "tel",
@@ -102,6 +104,8 @@ def clean_cell(raw) -> tuple[str, str | None]:
         except InvalidOperation:
             return text, "not_a_number"
         mantissa = text.lower().split("e")[0].lstrip("+-").replace(".", "").replace(",", "")
+        if value.adjusted() > 18:                 # 1E+30: no phone number is that long, and Decimal would overflow
+            return text, "excel_scientific_notation_lost_digits"
         digits = format(value.quantize(Decimal(1)), "f").lstrip("-")
         # 1.21E+10 keeps 3 of 11 digits: the rest are gone, and guessing zeros would be a lie.
         if len(mantissa.rstrip("0")) < len(digits.rstrip("0")) or len(mantissa) < len(digits):
@@ -184,6 +188,31 @@ def _foreign_prefix_allowed(region: str | None) -> bool:
     return region is None or phonenumbers.country_code_for_region(region) == 1
 
 
+def unfaithful(text: str, num) -> str | None:
+    """The last guard: the number we are about to report must be the digits written in the cell.
+
+    Returns a reason if it isn't, else None. This is what stops every "helpful" misreading at once:
+    an extension marker whose letters were turned into digits (ext -> 398), an `x` in the middle of
+    a number that was silently dropped, a trailing `,44` taken as an extension. Vanity numbers are
+    the one exception (their letters ARE the digits) and are checked separately.
+    """
+    ext = num.extension or ""
+    text = text.lstrip(" #")                       # "#9072021234" is a number sign, not an extension
+    marked = bool(_EXT_MARK.search(text))
+    if marked != bool(ext):
+        # a marker with no extension read (0121-2x34-5619), or an extension nobody marked (…1111,44)
+        return "letters_in_number" if marked else "unmarked_extension"
+    if _LETTER.search(_EXT_MARK.sub(" ", text)):
+        return None                                # vanity letters: handled by _vanity_is_stable
+    written = phonenumbers.normalize_digits_only(text)
+    nsn = phonenumbers.national_significant_number(num)
+    national = phonenumbers.normalize_digits_only(
+        phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.NATIONAL).split("ext")[0])
+    if written.endswith(nsn + ext) or written.endswith(national + ext):
+        return None
+    return "digits_do_not_match_cell"
+
+
 def _vanity_is_stable(text: str, region: str | None) -> bool:
     """A real vanity number is toll-free or premium because of its digits (1-800-...), whatever the
     word spells. If swapping the letters for other digits changes that, the letters were stray text."""
@@ -230,7 +259,9 @@ def _parse(text: str, region: str | None):
                 if (alt.country_code_source == phonenumbers.CountryCodeSource.FROM_NUMBER_WITH_IDD
                         and phonenumbers.is_valid_number(alt)):
                     # With a default country this is a reading, not a fact: say so (and it caps confidence).
-                    return alt, "" if region is None else "read_00_as_dialling_prefix"
+                    # 00 with no default country is the world's usual prefix. Anything else is a reading,
+                    # not a fact: say so (and it caps confidence).
+                    return alt, "" if region is None and prefix == "00" else f"read_{prefix}_as_dialling_prefix"
         # A full international number with the plus dropped, as CRMs often export it: 447911123456.
         if len(digits) >= 11 and not digits.startswith("0"):
             try:
@@ -285,6 +316,15 @@ class Checker:
         self._lookup_failures = 0
 
     def check(self, raw, region: str | None = None) -> LineResult:
+        """Check one cell. Never raises for bad input: one odd cell must not stop a list of 100,000."""
+        try:
+            return self._check(raw, region)
+        except ValueError:
+            raise                                   # an unknown region is the caller's mistake, not the cell's
+        except Exception as exc:                    # anything else: say so, don't crash
+            return _invalid("" if raw is None else str(raw)[:200], f"could_not_read ({type(exc).__name__})")
+
+    def _check(self, raw, region: str | None = None) -> LineResult:
         original = "" if raw is None else str(raw)
         text, problem = clean_cell(raw)
         if problem:
@@ -338,6 +378,10 @@ class Checker:
             if note:
                 reason += "; " + note
             return _invalid(original, reason)
+
+        problem = unfaithful(text, num)
+        if problem:
+            return _invalid(original, problem)
 
         e164 = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
         country = phonenumbers.region_code_for_number(num)

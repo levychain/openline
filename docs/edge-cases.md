@@ -54,18 +54,20 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | `011 44 7400 123456` in a US or Canadian list | International: `011` is North America's own dialling prefix. |
 | `0044 7400 123456` in a US or Canadian list | Read as international, because no North American number starts with 0. It is still a reading: the reason gets `read_00_as_dialling_prefix` and confidence is capped at 0.7. (A US number with `00` typed in front would be read the same way, which is why it is flagged.) |
 | `00…` or `011…` with any other default country | Only that country's own international prefix works (`00` in Europe, `0011` in Australia), handled by libphonenumber. openline adds no other reading: a `00…` there is as likely a doubled zero, and `011` is an area code in the UK, Italy, Japan and Brazil. Write foreign numbers with a `+`. |
-| A cell with a currency sign (`$202-456-1111`, `877618408,38 €`) or a decimal amount (`20245611.00`, `2024561111,44`) | `invalid`, reason `looks_like_a_price`. |
+| A cell with a currency sign (`$202-456-1111`, `877618408,38 €`) or a decimal amount (`20245611.00`, `2024561111,44`, `848.644.409,32`) | `invalid`, reason `looks_like_a_price`. A dotted phone number like `01.42.68.53.00` is still a phone number. |
 | Letters glued to the number in any alphabet (`Joe9072021234`, `田中090-1234-5678`) | `invalid`, reason `letters_in_number`. With a space between, the word is dropped and flagged like any other. |
-| `447400123456` (plus sign lost, bare digits) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. |
+| `447400123456` (plus sign lost, bare digits) | With a default region: `invalid`, reason `too_long; valid_with_a_plus_as_GB`. openline won't guess, because `202-456-11112` (a US typo) would become an Egyptian number by the same logic. With `-r none`: read as international, reason `assumed_missing_plus`, confidence capped at 0.7. Also with `-r none`, `00…` is read as the international prefix, and `011…` too but flagged (`read_011_as_dialling_prefix`, 0.7), since only North America dials that way. |
 | A US number with a digit too many or too few | `invalid` (`too_long`, `too_short`). Never reinterpreted as another country. |
 | `-r UK`, `-r USA`, `-r zz` | `UK` is read as `GB`. Anything that isn't a two-letter country code (or `none`) stops with exit code 2. |
 | `cell: 907-202-1234`, `+1 907 202 1234 (fax)`, `Tel. 907…` | The label is dropped, then the number is checked. |
 | `907-202-1234 Joe`, `Order #9072021234`, `Joe Smith 907.202.1234` | Whole words at the start or end are dropped and the reason gets `words_removed`. |
 | Words between digit groups (`61980 Mon 55388`, a street address, `(907) 202-1234 then press 3`) | `invalid`. Middle words are never dropped, so separate digit groups are never joined into a number. |
-| `907-202-1234 x12`, `ext. 345`, `;ext=9` | The extension is returned separately and not part of `e164`. |
+| `907-202-1234 x12`, `ext. 345`, `;ext=9`, `#77` | The extension is returned separately and not part of `e164`. |
+| An extension written oddly (`030 123456 ext 1-2`), an `x` in the middle of a number (`0121-2x34-5619`), or a trailing `,44` with no marker | `invalid` (`digits_do_not_match_cell`, `letters_in_number`, `unmarked_extension`). The last check on every answer is that its digits, and its extension's digits, are the digits written in the cell, in order. If they aren't, openline doesn't report a number. |
 | `12125550123.0` | The `.0` is dropped. |
 | `1.9072021234E+10` | Expanded: every digit is still there. |
-| `1.21E+10`, `4.47911E+11` | `invalid`, reason `excel_scientific_notation_lost_digits`. Excel rounded the number away. Re-export the column as text. |
+| `1.21E+10`, `4.47911E+11`, `1E+30` | `invalid`, reason `excel_scientific_notation_lost_digits`. Excel rounded the number away. Re-export the column as text. |
+| A cell that trips a bug in openline or libphonenumber | `invalid`, reason `could_not_read (…)`. One cell can't stop a run. |
 | `'+1 907…`, `="+1907…"`, `tel:+1-907…` | Wrappers stripped. |
 | Empty cell, `N/A`, `NULL`, `#REF!`, an email address, words | `invalid`, reason `empty` or `not_a_number`. The row is kept. |
 | Several numbers in one cell (`907-202-1234 / 907-200-9999`, `a, b`, `a or b`, one per line) | The first one is checked and the reason gets `first_of_several_numbers_in_cell`. The others are not checked: split the column if you need them. A test checks, across 14 countries, that the answer is always the first number or `invalid`, never a third number. |
@@ -84,7 +86,7 @@ The table comes from localcallingguide.com's XML interface (one request per area
 | The input file is named `checked.csv` (or `mobile.csv`...) and `-o` points at its own folder | Refused: openline never writes on top of its input, including through a symlink or hard link. |
 | The output folder can't be written | Exit code 2 with a message. |
 | A cell bigger than a megabyte, or a file that isn't really CSV | Read, or refused with a message. No crash. |
-| A very large file | The whole file is read into memory (roughly 1.5 KB per row). 200,000 rows took about 300 MB and 8 seconds. |
+| A very large file | The whole file is read into memory (roughly 1.5 KB per row). 200,000 rows took about 300 MB and 10 seconds. |
 | A cell in your file that starts with `=` or `@`, or with `+`/`-` followed by something that isn't a plain number | Written to the new files with a leading `'`, so a spreadsheet won't run it as a formula. Phone numbers like `+1 907…` are left alone. Your original file is not changed. |
 | A carrier name in the data that starts with `=` or `@` | Same treatment. |
 

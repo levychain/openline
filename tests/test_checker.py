@@ -754,3 +754,96 @@ def test_letters_of_any_alphabet_glued_to_a_number_are_not_dropped_silently(tabl
 def test_name_in_another_alphabet_with_a_space_is_flagged(table):
     r = Checker("JP", table=table).check("田中 090-1234-5678")
     assert r.e164 == "+819012345678" and "words_removed" in r.reason
+
+
+# ---------------------------------------------------------------- review round 6
+
+@pytest.mark.parametrize("raw", ["1E+30", "1e28", "9E+99", "398e99132106", "+49e30123455", "1E+19", "-1E+400"])
+def test_huge_scientific_notation_never_crashes(checker, raw):
+    r = checker.check(raw)
+    assert r.type == "invalid"
+
+
+def test_one_bad_cell_cannot_crash_a_run(checker, monkeypatch):
+    import openline.checker as mod
+    monkeypatch.setattr(mod, "clean_cell", lambda raw: (_ for _ in ()).throw(RuntimeError("boom")))
+    r = checker.check("907-202-1234")
+    assert (r.type, r.reason) == ("invalid", "could_not_read (RuntimeError)")
+
+
+@pytest.mark.parametrize("region,raw", [
+    ("DE", "030 123456 ext 1-2"), ("AT", "01 234567 ext 12 3"), ("DE", "030 123456 x 12 3"), ("AT", "066 ext.4-123191"),
+    ("GB", "0121-2x34-5619"), ("US", "907-2x02-1234"), ("US", "907 202 ext 1234"), ("NL", "020 123 4567 ext 1.2"),
+    ("IN", "98765 x 43210"), ("NG", "0803 ext 123 4567"),
+])
+def test_an_extension_marker_never_puts_digits_into_the_number(table, region, raw):
+    r = Checker(region, table=table).check(raw)
+    if r.valid:                                   # if it is read at all, it is read exactly as written
+        main = phonenumbers.normalize_digits_only(raw.lower().split("ext")[0].split("x")[0])
+        assert r.e164.endswith(main.lstrip("0")) and r.extension, r
+    else:
+        assert r.type == "invalid"
+
+
+def test_the_number_reported_is_always_written_in_the_cell(table):
+    """Property over every region: number + extension marker + extension digits with odd separators,
+    and an x dropped into the middle of a number. Whatever comes back valid has its national digits
+    (and its extension digits) in the cell, in order."""
+    import random
+    rng = random.Random(33)
+    markers = [" ext ", " x ", " x", "x", " ext.", " EXT ", " #", ";ext=", " extension "]
+    for region in sorted(phonenumbers.SUPPORTED_REGIONS):
+        ex = phonenumbers.example_number_for_type(region, T.FIXED_LINE) or phonenumbers.example_number_for_type(region, T.MOBILE)
+        if ex is None:
+            continue
+        national = phonenumbers.format_number(ex, phonenumbers.PhoneNumberFormat.NATIONAL)
+        c = Checker(region, table=table)
+        for _ in range(12):
+            extd = "".join(rng.choice("0123456789") for _ in range(rng.randrange(1, 5)))
+            k = rng.randrange(1, len(extd) + 1)
+            ext_text = extd[:k] + rng.choice(["", " ", "-", "."]) + extd[k:]
+            if rng.random() < 0.3:
+                pos = rng.randrange(1, len(national))
+                raw = national[:pos] + rng.choice(["x", " x ", "ext"]) + national[pos:]
+            else:
+                raw = national + rng.choice(markers) + ext_text
+            r = c.check(raw)
+            if not r.valid:
+                continue
+            written = phonenumbers.normalize_digits_only(raw)
+            nsn = r.e164[1 + len(str(phonenumbers.parse(r.e164).country_code)):]
+            nat = phonenumbers.normalize_digits_only(
+                phonenumbers.format_number(phonenumbers.parse(r.e164), phonenumbers.PhoneNumberFormat.NATIONAL))
+            tail = r.extension or ""
+            assert written.endswith(nsn + tail) or written.endswith(nat + tail), (region, raw, r)
+            assert ("x" in raw.lower() or "#" in raw or "ext" in raw.lower()) == bool(r.extension), (region, raw, r)
+
+
+@pytest.mark.parametrize("region,raw", [("CH", "848.644.409,32"), ("DE", "0221.987.654,32"), ("US", "1,234,567.89"),
+                                        ("US", "202.456.1111,44"), ("US", "9072021234,5")])
+def test_amounts_with_thousands_separators_and_unmarked_extensions(table, region, raw):
+    assert Checker(region, table=table).check(raw).type == "invalid"
+
+
+def test_french_dotted_numbers_are_not_prices(table):
+    assert Checker("FR", table=table).check("01.42.68.53.00").e164 == "+33142685300"
+    assert Checker("US", table=table).check("907.202.1234").e164 == "+19072021234"
+
+
+def test_011_with_no_default_country_is_flagged(table):
+    r = Checker("none", table=table).check("011 44 7911 123456")
+    assert (r.e164, r.confidence) == ("+447911123456", 0.7) and r.reason.endswith("read_011_as_dialling_prefix")
+    assert Checker("none", table=table).check("0044 7911 123456").reason == "mobile_range"
+
+
+def test_malformed_pooled_rows_are_ignored(tmp_path):
+    import gzip
+    from openline.nanp import BlockTable
+    path = tmp_path / "t.gz"
+    with gzip.open(path, "wb") as fh:
+        fh.write(("#format\t1\n#built\t2026-01-01\nR\t907\tAK\nO\t1\tW\tA WIRELESS\nB\t907\t300\t1,1,1\nP\t907\t301\t1,1\n"
+                  "P\t907\t302\t1\n").encode())
+    c = Checker("US", table=BlockTable(str(path)))
+    for n in ("907-300-9234", "907-301-1234"):
+        assert c.check(n).type in ("unknown", "invalid")
+    assert c.check("907-302-1234").type == "mobile"

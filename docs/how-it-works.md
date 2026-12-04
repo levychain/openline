@@ -22,6 +22,8 @@ Letters are read as keypad digits only for vanity numbers (`1-800-FLOWERS`, `1 8
 
 If a cell holds several numbers (`a / b`, `a, b`, one per line), the first is checked and the reason gets `first_of_several_numbers_in_cell`. `0221/9876543` is one number: a slash only separates numbers when it has a space on each side.
 
+Last, one check guards all of the above: the digits of the number openline is about to report (and of its extension) must be the digits written in the cell, in order. If reading the cell changed, added or dropped a digit, the answer is `invalid`. Vanity numbers are the only exception. And if a cell trips an error, that one cell is `invalid` (`could_not_read`); the run goes on.
+
 Anything that doesn't fit a numbering plan is `invalid` with a reason: `too_short`, `too_long`, `invalid_country_code`, `not_in_numbering_plan`, `not_a_number`, `empty`.
 
 ## 2. Most of the world: the range decides
