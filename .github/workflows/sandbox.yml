@@ -4,9 +4,13 @@ name: sandbox
 # The installer is run from the checked-out commit (not fetched over HTTPS) so this job
 # also works while the repository is private.
 on: [push, workflow_dispatch]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   agent-sandbox:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
