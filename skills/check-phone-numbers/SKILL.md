@@ -1,0 +1,49 @@
+---
+name: check-phone-numbers
+description: Check whether one or a few phone numbers are mobile, landline or VoIP, for free and offline with openline. Validates the number, formats it as E.164, names the country and the original carrier, and explains how sure the answer is. Use when the user asks "is this a cell phone or a landline", "can I text this number", "is this number valid", or pastes a few phone numbers to check. For whole lists or CSV files use openline.
+---
+
+# Checking a few phone numbers
+
+## Run it
+
+Use the `check_number` / `check_numbers` MCP tools if they're connected. Otherwise the command line:
+
+```bash
+openline check "+1 202 456 1111" "+44 7911 123456" --json
+```
+
+If `openline` isn't installed: `curl -fsSL https://raw.githubusercontent.com/levychain/openline/main/install.sh | sh`.
+
+Numbers without a country code are read as US numbers. Pass `-r GB` (or `default_region` in the MCP tools) for another country.
+
+## Read the answer
+
+`type` is one of:
+
+| type | meaning |
+| --- | --- |
+| `mobile` | A cell phone number |
+| `landline` | A fixed line |
+| `voip` | An internet phone service (app numbers, softphones, many business phone systems) |
+| `toll_free` | 800-style numbers |
+| `premium` | Numbers that charge the caller (900, shared-cost) |
+| `unknown` | The data can't say. Not a guess either way |
+| `invalid` | Can't exist: bad length, not a number, or a prefix no carrier holds |
+
+`source` tells you how far to trust it:
+
+- **`libphonenumber`**: outside the US and Canada, countries give mobile and landline their own number ranges. The answer is as reliable as the numbering plan itself. `confidence` 0.95.
+- **`nanp_block`**: US, Canada and the +1 Caribbean share area codes between mobile and landline, so openline looks up which company the number's block of 1,000 was first given to. That is the *original* line type. `confidence` is 0.6 to 0.85 and never higher, because people port numbers: a landline number can now ring a mobile, and a mobile number can now belong to an app.
+- **`user_lookup`**: a live lookup with the user's own Twilio key. Only when they asked for exact mode.
+
+The confidence numbers are stated priors, not measured accuracy.
+
+## How to say it
+
+- UK, Germany, Australia and most other countries: say it plainly. "+44 7911 123456 is a UK mobile (JT)."
+- US and Canada: always name the limit. "202-456-1111 was first assigned to a Verizon landline block, so it's most likely a landline. If it was ported to a mobile since, this free data can't see it."
+- `unknown`: say why, from `reason`, and don't pick a side. A few countries (Mexico, for one) no longer separate mobile and landline ranges at all.
+- `invalid`: give the reason in plain words ("too short", "no carrier holds the 555-01 prefix").
+- A valid number is not proof the line is in service. openline never calls or texts.
+- Don't give legal advice on whether the user may call or text a number.

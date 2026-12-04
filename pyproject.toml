@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "openline"
+version = "0.1.0"
+description = "Free, open-source phone line-type checker (mobile, landline or VoIP) with an MCP server so any AI agent can use it."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Adam Levy" }]
+requires-python = ">=3.10"
+dependencies = ["phonenumbers>=8.13"]
+keywords = ["phone", "phone-validation", "line-type", "mobile", "landline", "voip", "hlr", "tcpa", "mcp", "agents"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Communications :: Telephony",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+openline = "openline.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/levychain/openline"
+Issues = "https://github.com/levychain/openline/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,59 @@
+# CLI and Python
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/levychain/openline/main/install.sh | sh
+openline selftest
+```
+
+The installer needs no pip. It uses `uv` if you have it, otherwise a private virtualenv in `~/.openline`, otherwise it fetches `uv`. It only writes to your home folder.
+
+## Commands
+
+```bash
+openline check "+1 202 456 1111" "+44 7911 123456"     # one line per number
+openline check --json "020 7946 0958" -r GB            # full result; -r = country for numbers with no country code
+openline csv leads.csv                                 # writes leads_openline/checked.csv + mobile/landline/invalid/other.csv
+openline csv leads.csv -c "Work Phone" -o out/ --json
+openline info                                          # data version, sources, limits
+openline update-data                                   # newest US/Canada table from the openline repository
+openline update-data --rebuild                         # rebuild it from the public sources (about 40 minutes)
+openline selftest                                      # end-to-end check, offline
+openline mcp                                           # MCP server over stdio
+```
+
+`check` exits 0 when every number is valid, 1 when any is invalid, 2 on a usage error. With more than one number and piped output it prints JSON.
+
+`csv` finds the phone column from the header (`phone`, `mobile`, `cell`, `tel`, `number`...). It reads UTF-8, UTF-16 and Windows-1252, and comma, semicolon or tab separated files. It keeps every row and every column and adds `phone_e164`, `phone_valid`, `phone_country`, `phone_type`, `phone_carrier`, `phone_source`, `phone_confidence`, `phone_reason`. Every row lands in exactly one of the four split files. `other.csv` holds `voip`, `toll_free`, `premium` and `unknown`.
+
+## Exact mode
+
+```bash
+export TWILIO_ACCOUNT_SID=AC...      # your own account
+export TWILIO_AUTH_TOKEN=...
+openline csv leads.csv --exact
+```
+
+Only US/Canada numbers and `unknown` numbers are sent to Twilio Lookup (Line Type Intelligence). Numbers a country's ranges already answer stay offline. Twilio bills your account per lookup. If a lookup fails, the free answer is kept and the reason says `exact_lookup_failed`.
+
+## Python
+
+```python
+from openline import check, Checker
+
+r = check("(202) 456-1111")          # default region US
+r.type, r.confidence, r.source       # 'landline', 0.75, 'nanp_block'
+
+uk = Checker("GB")
+uk.check("07911 123456").to_dict()
+```
+
+## Environment
+
+| variable | meaning |
+| --- | --- |
+| `OPENLINE_REGION` | default country for numbers with no country code (default `US`) |
+| `OPENLINE_DATA_URL` | where `update-data` downloads from |
+| `OPENLINE_EXACT=1` | MCP server only: turn on exact mode (also needs the Twilio variables) |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | your own Twilio key, used only with `--exact` / `OPENLINE_EXACT=1` |

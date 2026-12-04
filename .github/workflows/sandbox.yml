@@ -1,0 +1,47 @@
+name: sandbox
+# Install openline the way users and agents do, on real cloud machines, and run
+# the end-to-end agent check (`openline selftest`).
+# The installer is run from the checked-out commit (not fetched over HTTPS) so this job
+# also works while the repository is private.
+on: [push, workflow_dispatch]
+jobs:
+  agent-sandbox:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        path: [default]
+        include:
+          - os: ubuntu-latest
+            path: no-uv-venv
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with install.sh (macOS, Linux)
+        if: runner.os != 'Windows'
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ "${{ matrix.path }}" = "no-uv-venv" ]; then
+            # Force the private-virtualenv path: hide uv if the runner has it.
+            for d in $(echo "$PATH" | tr ':' ' '); do [ -x "$d/uv" ] && export PATH=$(echo "$PATH" | sed "s#$d:##"); done
+            ! command -v uv
+          fi
+          OPENLINE_SRC="openline[mcp] @ file://$GITHUB_WORKSPACE" sh install.sh
+          cd "$RUNNER_TEMP"
+          "$HOME/.local/bin/openline" --version
+          "$HOME/.local/bin/openline" selftest
+          "$HOME/.local/bin/openline" check "+44 7911 123456" "(202) 456-1111"
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+      - name: Install in a venv (Windows)
+        if: runner.os == 'Windows'
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          py -m venv $env:USERPROFILE\.openline
+          & "$env:USERPROFILE\.openline\Scripts\pip" install -q "openline[mcp] @ file:///$($env:GITHUB_WORKSPACE -replace '\\','/')"
+          cd $env:RUNNER_TEMP
+          & "$env:USERPROFILE\.openline\Scripts\openline" selftest

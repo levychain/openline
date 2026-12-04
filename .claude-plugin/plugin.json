@@ -1,0 +1,33 @@
+{
+  "name": "openline",
+  "version": "0.1.0",
+  "description": "Free, open-source phone line-type checker for agents: tells mobile from landline and VoIP before you text or call a list.",
+  "author": {
+    "name": "Adam Levy",
+    "url": "https://github.com/levychain"
+  },
+  "homepage": "https://github.com/levychain/openline",
+  "repository": "https://github.com/levychain/openline",
+  "license": "MIT",
+  "keywords": [
+    "phone",
+    "line-type",
+    "mobile",
+    "landline",
+    "voip",
+    "mcp",
+    "sms",
+    "outreach"
+  ],
+  "mcpServers": {
+    "openline": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "openline[mcp] @ git+https://github.com/levychain/openline",
+        "openline",
+        "mcp"
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "levychain",
+  "description": "Adam Levy's open-source tools for agents.",
+  "owner": {
+    "name": "Adam Levy",
+    "url": "https://github.com/levychain"
+  },
+  "plugins": [
+    {
+      "name": "openline",
+      "source": "./",
+      "description": "Free, open-source phone line-type checker for agents: tells mobile from landline and VoIP before you text or call a list."
+    }
+  ]
+}

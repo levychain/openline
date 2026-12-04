@@ -1,0 +1,75 @@
+---
+name: openline
+description: Split a phone list (CSV from a CRM, HubSpot, GoHighLevel, Salesforce, a dialer, an SMS tool or a spreadsheet) into mobile numbers, landlines and invalid numbers, for free and on the user's own machine, with openline. Finds the phone column, normalises every number to E.164, adds line type, carrier, confidence and reason columns, and writes mobile.csv, landline.csv, invalid.csv and other.csv. Use when the user wants to know which numbers are cell phones before texting or calling a list, scrub landlines out of an SMS list, clean or validate phone numbers, or avoid paying a lookup service per number. For a handful of numbers use check-phone-numbers.
+---
+
+# Sorting a phone list by line type
+
+## Initial Response
+
+When this skill is first invoked without a file, respond only with:
+
+> Point me at your list (a CSV or a folder of them) and tell me the country the numbers are from if they don't start with a plus. I'll hand back the mobiles, the landlines and the bad numbers as separate files. Nothing is called or texted, and the numbers stay on your machine.
+
+Do not provide any other information until the user gives you files.
+
+## Hard rules
+
+1. **Never modify or delete the user's original files.** openline writes new files into a new folder.
+2. **Never drop a row silently.** Every input row ends up in exactly one of `mobile.csv`, `landline.csv`, `invalid.csv` or `other.csv`.
+3. **`unknown` is not landline and not mobile.** It lands in `other.csv`. Never fold it into either list and never delete it. Tell the user how many there are and why (`phone_reason`).
+4. **US and Canada answers are the original assignment, not a live lookup.** Say so in the report, every time, in one sentence. Never call a US or Canadian number "confirmed mobile" or "definitely a landline".
+5. **Don't print the list in chat.** Report counts and at most 5 sample rows.
+6. **No legal advice.** If the user asks whether they may text or call the list (TCPA, consent, do-not-call), say that openline only sorts numbers by type and that consent and do-not-call rules are separate and theirs to check.
+
+## Workflow
+
+### 1. Inspect
+
+For each file: row count and the phone column (`phone`, `mobile`, `cell`, `tel`, `Phone Number`...). If there are several phone columns, ask which one, or run once per column with `-c`.
+
+Look at 20 values. If most have no `+` and no country code, ask which country the list is from. US is the default.
+
+### 2. Run
+
+If `openline` isn't installed, run `curl -fsSL https://raw.githubusercontent.com/levychain/openline/main/install.sh | sh` first.
+
+```bash
+openline csv leads.csv --json
+```
+
+Add `-r GB` (or another two-letter country) for a list of national-format numbers from outside the US. Add `-c "Column Name"` if the phone column wasn't found. The output folder is `<file name>_openline/` next to the input.
+
+It is fast (tens of thousands of rows a second) and offline, so there's no need to sample first or run in the background.
+
+### 3. Read the result
+
+The output folder has:
+
+- **`checked.csv`**: every row, every original column, plus `phone_e164`, `phone_valid`, `phone_country`, `phone_type`, `phone_carrier`, `phone_source`, `phone_confidence`, `phone_reason`
+- **`mobile.csv`**, **`landline.csv`**, **`invalid.csv`**: the same rows, split by `phone_type`
+- **`other.csv`**: `voip`, `toll_free`, `premium` and `unknown`
+
+How to read `phone_source`:
+
+| source | meaning |
+| --- | --- |
+| `libphonenumber` | The country gives mobile and landline separate ranges. The type is as good as the country's numbering plan. |
+| `nanp_block` | US, Canada or +1 Caribbean. The type is who the number's block of 1,000 was first assigned to. A number ported since then keeps its old type here. |
+| `user_lookup` | A live answer from Twilio, paid for with the user's own key (only with `--exact`). |
+
+`invalid` means the number can't exist: wrong length, not a number, or a prefix no carrier holds. openline never dials, so a valid number may still be disconnected.
+
+### 4. Report
+
+> **Checked 12,480 rows from `Phone`**
+> 📱 8,112 mobile · ☎️ 2,904 landline · 🚫 611 invalid · 853 other (402 VoIP, 77 toll-free, 374 unknown)
+>
+> 11,020 of these are US or Canadian numbers. For those, the type is who the number was first assigned to. People move landline numbers to mobiles and mobile numbers to internet phone apps, and this free data can't see that.
+>
+> Files are in `leads_openline/`.
+
+Then offer one next step, whichever fits:
+
+- If the user needs certainty for US or Canada (for example before texting a large list): exact mode uses their own Twilio key and costs them Twilio's per-lookup price. See the `ask-openline` skill. Never turn it on without the user asking for it.
+- If many rows are `invalid` with reason `too_short` or `invalid_country_code`: the list probably needs a different `-r` country.

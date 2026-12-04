@@ -1,0 +1,17 @@
+number,expected,name,source_url,verified_on
++12022243121,landline,"US Capitol switchboard",https://www.senate.gov/general/contacting.htm,2026-12-04
++16174951000,landline,"Harvard University",https://www.harvard.edu/contact-harvard/,2026-12-04
++16172531000,landline,"MIT",https://web.mit.edu/contact/,2026-12-04
++16507232300,landline,"Stanford University",https://www.stanford.edu/contact/,2026-12-04
++12034324771,landline,"Yale University",https://www.yale.edu/contact-us,2026-12-04
++15106426000,landline,"UC Berkeley",https://www.berkeley.edu/contact/,2026-12-04
++18008291040,toll_free,"IRS",https://www.irs.gov/help/telephone-assistance,2026-12-04
++16177262000,landline,"Massachusetts General Hospital",https://www.massgeneral.org/contact,2026-12-04
++12164442200,landline,"Cleveland Clinic",https://my.clevelandclinic.org/about/contact,2026-12-04
++14169782011,landline,"University of Toronto",https://www.utoronto.ca/contacts,2026-12-04
++13129229410,landline,"Field Museum",https://www.fieldmuseum.org/about/contact,2026-12-04
++442079425000,landline,"Natural History Museum London",https://www.nhm.ac.uk/contact-us.html,2026-12-04
++61262777111,landline,"Parliament of Australia",https://www.aph.gov.au/Help/Contact,2026-12-04
++35318961000,landline,"Trinity College Dublin",https://www.tcd.ie/contact/,2026-12-04
++3222991111,landline,"European Commission switchboard",https://commission.europa.eu/about/contact_en,2026-12-04
++18002752273,toll_free,"Apple support (1-800-APL-CARE)",https://support.apple.com/en-us/HT201232,2026-12-04
