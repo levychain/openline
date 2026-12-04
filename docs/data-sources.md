@@ -8,20 +8,20 @@ Google's [libphonenumber](https://github.com/google/libphonenumber), through the
 
 ## US, Canada and +1 Caribbean: the block table
 
-File: `src/openline/data/nanp_blocks.txt.gz` (about 1.8 MB). Built 2026-12-04 by `src/openline/build_data.py`.
+File: `src/openline/data/nanp_blocks.txt.gz` (about 1.8 MB). Built 2026-12-04 by `src/openline/build_data.py`, on a GitHub runner, by the monthly workflow. The figures below are for that build; `openline info` prints them for whatever table you have.
 
 | | |
 | --- | --- |
 | Prefixes (NPA-NXX) | 232,525 across 446 area codes |
-| Of those, pooled (a holder per thousands block) | 127,699 |
-| Companies | 3,243 |
-| Blocks in pooled prefixes with no holder | 113,823 |
+| Of those, pooled (a holder per thousands block) | 127,555 |
+| Companies | 3,226 |
+| Blocks in pooled prefixes with no holder | 113,709 |
 
 ### Where it comes from
 
 1. **[localcallingguide.com](https://localcallingguide.com/xmlquery.php)**, XML query interface, `xmlprefix.php?npa=<area code>&blocks=1`, one request per area code. A long-running public reference for North American numbering, offered for automated lookups. It gives, for every prefix and thousands block: the holder's company code (OCN), the company name, and the company's kind: `I` incumbent local phone company, `C` competitive carrier, `W` wireless. This is the main source and the only free one found with block-level holders and company kinds.
-2. **[NANPA](https://www.nanpa.com/reports/co-code-reports)**, the North American Numbering Plan Administrator: "Central Office Code Assignments, utilized, all states" (`CoCodeAssignment_Utilized_AllStates_Public.zip`, file updated 12/03/2026). Official. One holder per US prefix.
-3. **[CNAC](https://www.cnac.ca/co_codes/co_code_status.htm)**, the Canadian Numbering Administrator: "CO Code Status" (`COCodeStatus_ALL.zip`, file dated 2026-12-02). Official. One holder per Canadian prefix.
+2. **[NANPA](https://www.nanpa.com/reports/co-code-reports)**, the North American Numbering Plan Administrator: "Central Office Code Assignments, utilized, all states" (`CoCodeAssignment_Utilized_AllStates_Public.zip`, file updated 12/04/2026). Official. One holder per US prefix.
+3. **[CNAC](https://www.cnac.ca/co_codes/co_code_status.htm)**, the Canadian Numbering Administrator: "CO Code Status" (`COCodeStatus_ALL.zip`, file dated 2026-12-03). Official. One holder per Canadian prefix.
 
 Sources 2 and 3 are used two ways. They cross-check source 1, and any officially assigned prefix that source 1 lacks is added with the official holder, so an assigned prefix is never called "not assigned".
 
@@ -31,9 +31,9 @@ Measured at build time and written into the file header (`openline info` prints 
 
 | Check | Result |
 | --- | --- |
-| US prefixes marked assigned by NANPA: is the official holder one of our holders for that prefix? | 198,963 compared, **99.88%** yes |
+| US prefixes marked assigned by NANPA: is the official holder one of our holders for that prefix? | 198,974 compared, **99.95%** yes |
 | Canadian prefixes in service per CNAC: same question | 28,636 compared, **99.92%** yes |
-| Officially assigned prefixes missing from the main source, added from the official files | 227 (197 US, 30 Canada, including prefixes assigned but not yet in service) |
+| Officially assigned prefixes missing from the main source, added from the official files | 121 (98 US, 23 Canada) |
 | NANPA's pooled / not-pooled flag against ours | Identical: all 55,992 prefixes NANPA marks "not pooled" have a single holder in our table, and blocks with no holder appear only in prefixes NANPA marks "pooled" |
 
 ### What is not official

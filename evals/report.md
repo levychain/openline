@@ -19,11 +19,11 @@ These are **agreement rates on original assignment**, not real-world accuracy. R
 
 ## How much of the US/Canada number space the first row covers
 
-The table has 2,211,427 assigned thousands blocks. The eval can only score a block when its holder is one of the hand-labelled companies **and** the prefix is not pooled (so the official report names the holder of every number in it). That is **28.3%** of assigned blocks. Sampling is balanced by label (up to 3,000 per label per country), so the score is not weighted the way real lists are.
+The table has 2,211,541 assigned thousands blocks. The eval can only score a block when its holder is one of the hand-labelled companies **and** the prefix is not pooled (so the official report names the holder of every number in it). That is **28.4%** of assigned blocks. Sampling is balanced by label (up to 3,000 per label per country), so the score is not weighted the way real lists are.
 
 | answer openline gives | share of assigned blocks | of which the eval can label | scored (labelled and not pooled) | how it is scored |
 | --- | ---: | ---: | ---: | --- |
-| `mobile` 0.85 (wireless carrier) | 34.0% | 29.3% | 12.0% | against official holder + hand label |
+| `mobile` 0.85 (wireless carrier) | 34.0% | 29.3% | 12.1% | against official holder + hand label |
 | `landline` 0.75 (incumbent) | 27.0% | 20.1% | 13.6% | against official holder + hand label |
 | `voip` 0.7 (internet-phone wholesaler) | 18.9% | 13.8% | 1.0% | circular: the eval's VoIP list and the classifier's were written by the same author |
 | `landline` 0.6 (other competitive carrier) | 16.3% | 0.1% | 0.0% | **not scored**: no independent label exists for these carriers |
@@ -31,7 +31,7 @@ The table has 2,211,427 assigned thousands blocks. The eval can only score a blo
 | `unknown` (paging company) | 1.3% | 1.3% | 1.3% | circular: both the label and the classifier match paging-company names |
 | `unknown` (company of unknown kind) | 0.0% | 0.0% | 0.0% | not scored |
 
-On top of these, 113,823 thousands blocks in pooled prefixes have no holder in the table. openline answers `unknown` for numbers in them (reason `block_not_assigned_unverified`). Nothing here scores that.
+On top of these, 113,709 thousands blocks in pooled prefixes have no holder in the table. openline answers `unknown` for numbers in them (reason `block_not_assigned_unverified`). Nothing here scores that.
 
 So: the first headline row says the table and the official reports agree about who holds a prefix, and that the company kinds in the table match what the big carriers are known to be. It says nothing about the 16% of blocks held by other competitive carriers, where openline's `landline` answer is weakest, and nothing about ported numbers.
 
