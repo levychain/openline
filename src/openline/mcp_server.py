@@ -18,14 +18,14 @@ Each result has `type`: mobile, landline, voip, toll_free, premium, unknown or i
 plus `source`, `confidence` (0 to 1) and `reason`.
 - source libphonenumber (most countries outside the US and Canada): the country gives mobile
   and landline separate number ranges, so the answer is as good as the numbering plan.
-- source nanp_block (US, Canada, +1 Caribbean): the answer is who the number's block was FIRST
+- source nanp_block (US and Canada; also reasons ending _range_nanp for other +1 countries): the answer is who the number's block was FIRST
   assigned to. A number ported since (a landline moved to a mobile, a mobile moved to a VoIP app)
   still shows its original type. Always tell the user this when you report US or Canada results,
   and never present them as certain.
 - source user_lookup: a live lookup made with the user's own Twilio key. Only happens when the
   user turned on exact mode.
 `unknown` means the data can't say. Never count it as mobile or landline, and never delete it.
-`invalid` means the number can't exist (bad length, unassigned prefix), not that it is disconnected:
+`invalid` means the number isn't usable as written (bad length, not a number, unassigned prefix), not that it is disconnected:
 openline never calls or texts anything, so it cannot tell whether a valid number is in service.
 Numbers without a country code are read with default_region (US unless told otherwise).
 Use check_numbers for up to 1000 at a time. For files, run the `openline csv` command.

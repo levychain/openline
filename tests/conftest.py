@@ -12,6 +12,9 @@ FIXTURE = """\
 #format\t1
 #built\t{built}
 #source\ttest fixture
+#official_npas\t907,212,416
+R\t671\tGU
+P\t671\t200\t3000
 R\t907\tAK
 R\t212\tNY
 R\t416\tON

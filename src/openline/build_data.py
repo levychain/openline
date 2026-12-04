@@ -111,7 +111,8 @@ def build(npas: list[str] | None, cache: str, pause: float, log=print):
     return regions, ocns, codes
 
 
-def nanpa_check(codes, cache: str, pause: float, log, missing_out: list | None = None) -> str:
+def nanpa_check(codes, cache: str, pause: float, log, missing_out: list | None = None,
+                official: set | None = None) -> str:
     """Share of official US NPA-NXX assignments whose code holder matches ours.
     Officially assigned prefixes we don't have are appended to missing_out as (npa, nxx, ocn, company)."""
     try:
@@ -129,6 +130,8 @@ def nanpa_check(codes, cache: str, pause: float, log, missing_out: list | None =
         if len(p) < 7 or "-" not in p[1] or not p[2] or p[6] != "AS":
             continue
         npa, nxx = p[1].split("-")
+        if official is not None:
+            official.add(npa)
         mine = codes.get((npa, nxx))
         if mine is None:
             if npa in have:
@@ -145,7 +148,8 @@ def nanpa_check(codes, cache: str, pause: float, log, missing_out: list | None =
             f"{same / seen:.4f} have the official code holder among our holders; {missing} missing from ours")
 
 
-def cnac_check(codes, cache: str, pause: float, log, missing_out: list | None = None) -> str:
+def cnac_check(codes, cache: str, pause: float, log, missing_out: list | None = None,
+               official: set | None = None) -> str:
     try:
         raw = cached(CNAC_URL, os.path.join(cache, "cnac.zip"), pause, log)
         z = zipfile.ZipFile(io.BytesIO(raw))
@@ -158,11 +162,18 @@ def cnac_check(codes, cache: str, pause: float, log, missing_out: list | None = 
     for row in csv.reader(io.StringIO(text)):
         if len(row) >= 10 and not row[0] and row[9]:
             stamp = row[9]
+        if len(row) >= 8 and row[0].isdigit() and row[2] == "Assigned" and row[7] and row[0] in have:
+            # assigned but not in service yet: never call it "not assigned"
+            if codes.get((row[0], row[1])) is None and missing_out is not None:
+                missing_out.append((row[0], row[1], row[7].strip(), row[6].strip()))
+            continue
         if len(row) < 8 or not row[0].isdigit() or row[2] != "In Service" or not row[7]:
             continue
         mine = codes.get((row[0], row[1]))
         if row[0] not in have:
             continue
+        if official is not None:
+            official.add(row[0])
         seen += 1
         if mine is None:
             missing += 1
@@ -227,10 +238,13 @@ def main(argv=None) -> int:
     log = lambda m: print(m, file=sys.stderr, flush=True)
     regions, ocns, codes = build(args.npa, args.cache, args.pause, log)
     missing: list = []
-    checks = [nanpa_check(codes, args.cache, args.pause, log, missing),
-              cnac_check(codes, args.cache, args.pause, log, missing)]
+    official: set = set()        # area codes that appear in the official prefix reports
+    checks = [nanpa_check(codes, args.cache, args.pause, log, missing, official),
+              cnac_check(codes, args.cache, args.pause, log, missing, official)]
     # Never call an officially assigned prefix "not assigned": add the ones the main source lacks,
     # with the official holder. Its kind is known only if the main source lists that company elsewhere.
+    official_npas = sorted({m for m in official if m in {k[0] for k in codes}})
+    checks.append("official_npas\t" + ",".join(official_npas))
     for npa, nxx, ocn, company in missing:
         ocns.setdefault(ocn, ("?", company))
         codes.setdefault((npa, nxx), {"A": ocn})

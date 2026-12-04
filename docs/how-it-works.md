@@ -11,7 +11,9 @@ The input is cleaned first, because spreadsheets damage phone numbers:
 - `1.21E+10` is refused with `excel_scientific_notation_lost_digits`. Eight digits are gone and filling them with zeros would invent a number.
 - Quotes, `tel:` and `="..."` wrappers are stripped.
 
-Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood from any region. A full international number with the plus missing (`447911123456` in a US list) is accepted only if it isn't a valid number in the default region and is a valid international one, and the reason gets `assumed_missing_plus`.
+Then Google's libphonenumber parses it. A number with no country code is read in the default region (US unless you pass `-r`). `0044…` and `011 44…` are understood from any region. A full international number with the plus missing (`447400123456` in a US list) is accepted only if it isn't a valid number in the default region and is a valid international one. The reason gets `assumed_missing_plus` and the confidence is capped at 0.7, because the country was guessed.
+
+Words next to a number (`cell:`, `(fax)`, `home`, `Tel.`) are removed first. Any other letters are turned into digits the way a phone keypad does (`1-800-FLOWERS`), and the reason gets `letters_read_as_digits` so you can see it happened.
 
 Anything that doesn't fit a numbering plan is `invalid` with a reason: `too_short`, `too_long`, `invalid_country_code`, `not_in_numbering_plan`, `not_a_number`, `empty`.
 
@@ -46,10 +48,17 @@ What is public is who each piece of number space was handed to. Numbers are assi
 | any other competitive carrier (cable phone, business lines) | `landline` | 0.6 |
 | a paging company | `unknown` | 0 |
 | a company with no known kind | `unknown` | 0 |
-| nobody (the prefix or block isn't assigned) and the table is under 60 days old | `invalid` | 0.9 |
-| nobody, but the table is older | `unknown` | 0 |
+| nobody holds the prefix, the official NANPA / CNAC reports cover that area code, and the table is under 60 days old | `invalid` | 0.85 |
+| nobody holds the prefix, but the table is older or the area code isn't in the official reports | `unknown` | 0 |
+| the prefix is pooled and this block of 1,000 has no holder in the table | `unknown` | 0 |
 
-`source` is `nanp_block`. Every reason starts with `original_assignment_` because that is all it is. Toll-free (800, 888…) and 900 numbers are answered by libphonenumber's ranges, as elsewhere.
+The last row is `unknown` and not `invalid` on purpose. Which blocks are empty comes from one unofficial source with no block-level cross-check, and that is too thin to tell someone a number is dead.
+
+`source` is `nanp_block`. Every mobile, landline and VoIP reason starts with `original_assignment_` because that is all it is. No answer from the block table has a confidence above 0.85. Toll-free (800, 888…) and 900 numbers are answered by libphonenumber's ranges, as elsewhere.
+
+### The other +1 countries
+
+Jamaica, the Bahamas, Guam and about twenty other countries and territories share +1. For most of them libphonenumber does separate mobile from landline ranges, so openline uses that, but they are still part of the North American plan and nothing here can see ported numbers there either. Those answers get confidence 0.8 and a reason ending `_range_nanp`. Where libphonenumber can't separate them, the block table is used if it has the area code.
 
 ### What "original assignment" misses
 

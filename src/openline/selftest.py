@@ -74,7 +74,7 @@ def main() -> int:
 
     print("number checks (offline):", flush=True)
     t = time.time()
-    r = run_cli("check", "--json", "+44 7911 123456", "+44 20 7946 0958", "+1 800 555 0199",
+    r = run_cli("check", "--json", "+44 7400 123456", "+44 20 7946 0958", "+1 800 555 0199",
                 "+1 900 555 0199", "(202) 456-1111", "+1 212 555 01", "banana", "1.21E+10")
     took = time.time() - t
     try:
@@ -83,7 +83,7 @@ def main() -> int:
         check("check returns JSON", False, r.stderr.decode(errors="replace")[-300:])
         return 1
     by = {x["input"]: x for x in res}
-    check("UK mobile range", by["+44 7911 123456"]["type"] == "mobile")
+    check("UK mobile range", by["+44 7400 123456"]["type"] == "mobile")
     check("UK landline range", by["+44 20 7946 0958"]["type"] == "landline")
     check("toll-free", by["+1 800 555 0199"]["type"] == "toll_free")
     check("premium", by["+1 900 555 0199"]["type"] == "premium")
@@ -106,7 +106,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         src, out = os.path.join(d, "leads.csv"), os.path.join(d, "out")
         with open(src, "w", newline="", encoding="utf-8") as fh:
-            fh.write("name,phone\nAnn,+44 7911 123456\nBob,+44 20 7946 0958\nCat,not a number\nDan,\n")
+            fh.write("name,phone\nAnn,+44 7400 123456\nBob,+44 20 7946 0958\nCat,not a number\nDan,\n")
         r = run_cli("csv", src, "-o", out, "--json")
         rows = list(csv.DictReader(open(os.path.join(out, "checked.csv"), encoding="utf-8"))) if r.returncode == 0 else []
         check("csv round trip keeps every row and column", len(rows) == 4 and rows[0].get("name") == "Ann"
@@ -116,7 +116,7 @@ def main() -> int:
             return len(list(csv.DictReader(open(path, encoding="utf-8")))) if os.path.exists(path) else -1
         got = (count("mobile.csv"), count("landline.csv"), count("invalid.csv"), count("other.csv"))
         check("csv split files", got == (1, 1, 2, 0), str(got))
-        check("original file untouched", open(src, encoding="utf-8").read().startswith("name,phone\nAnn,+44 7911 123456"))
+        check("original file untouched", open(src, encoding="utf-8").read().startswith("name,phone\nAnn,+44 7400 123456"))
 
     print("MCP over stdio (how agents connect):", flush=True)
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -124,7 +124,7 @@ def main() -> int:
     msgs = [init, {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-             "params": {"name": "check_number", "arguments": {"number": "+44 7911 123456"}}},
+             "params": {"name": "check_number", "arguments": {"number": "+44 7400 123456"}}},
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
              "params": {"name": "check_numbers", "arguments": {"numbers": ["020 7946 0958", "banana"], "default_region": "GB"}}}]
     try:

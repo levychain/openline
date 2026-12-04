@@ -44,6 +44,14 @@ WIRELESS_NAME = re.compile(
 PAGER_NAME = re.compile(r"\bSPOK\b|PAGING|PAGER|BEEPER|\bMESSAGING\b|ARCH WIRELESS|METROCALL|USA MOBILITY")
 
 
+def peek_built(fh) -> str:
+    """Read just the build date from the top of a table file."""
+    with gzip.GzipFile(fileobj=fh) as gz:
+        head = gz.read(400).decode("utf-8", "replace")
+    m = re.search(r"^#built\t(\S+)", head, re.M)
+    return m.group(1) if m else ""
+
+
 @dataclass(frozen=True)
 class Block:
     """What the table says about one number's block."""
@@ -52,6 +60,7 @@ class Block:
     company: str = ""
     company_type: str = ""  # I (incumbent wireline), C (competitive carrier), W (wireless), ? (unknown)
     pooled: bool = False
+    official: bool = False  # the area code is covered by the official NANPA / CNAC prefix reports
 
 
 class BlockTable:
@@ -61,17 +70,27 @@ class BlockTable:
         self.regions: dict[str, str] = {}
         self.ocns: dict[str, tuple[str, str]] = {}
         self.prefixes: dict[str, str] = {}
+        self.official_npas: set[str] = set()
         self._loaded = False
         self._lock = threading.Lock()
 
     def _open(self):
         if self.path:
             return open(self.path, "rb")
-        if os.path.exists(USER_DATA):          # a newer copy from `openline update-data`
-            self.path = USER_DATA
-            return open(USER_DATA, "rb")
+        bundled = resources.files("openline.data").joinpath("nanp_blocks.txt.gz")
+        if os.path.exists(USER_DATA):          # a copy from `openline update-data`: used when it is newer
+            try:
+                with bundled.open("rb") as fh:
+                    shipped = peek_built(fh)
+                with open(USER_DATA, "rb") as fh:
+                    mine = peek_built(fh)
+            except (OSError, EOFError, ValueError):
+                shipped, mine = "", ""
+            if mine and mine >= shipped:
+                self.path = USER_DATA
+                return open(USER_DATA, "rb")
         self.path = "bundled"
-        return resources.files("openline.data").joinpath("nanp_blocks.txt.gz").open("rb")
+        return bundled.open("rb")
 
     def load(self) -> "BlockTable":
         if self._loaded:
@@ -96,6 +115,7 @@ class BlockTable:
                     self.ocns[p[1]] = (p[2], p[3])
                 elif kind == "R" and len(p) >= 3:
                     self.regions[p[1]] = p[2]
+            self.official_npas = set(self.meta.get("official_npas", "").split(","))
             self._loaded = True
         return self
 
@@ -118,7 +138,7 @@ class BlockTable:
             return Block("no_data")
         entry = self.prefixes.get(key)
         if entry is None:
-            return Block("prefix_not_assigned")
+            return Block("prefix_not_assigned", official=npa in self.official_npas)
         pooled = "," in entry
         ocn = entry.split(",")[int(x)] if pooled else entry
         if not ocn:

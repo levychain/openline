@@ -39,7 +39,7 @@ def twilio_from_env(env=None, base_url: str | None = None, timeout: float = 15):
             "Exact mode needs your own Twilio key: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN. "
             "Twilio charges your account per lookup. Without them openline stays free and offline."
         )
-    base = base_url or env.get("OPENLINE_TWILIO_URL") or TWILIO_URL
+    base = base_url or TWILIO_URL      # base_url exists for the tests; no environment variable can redirect the key
     auth = base64.b64encode(f"{sid}:{token}".encode()).decode()
 
     def lookup(e164: str) -> dict:

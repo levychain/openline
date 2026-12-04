@@ -20,7 +20,6 @@ from .nanp import USER_DATA, default_table, reset_default, validate_file
 
 DATA_URL = "https://raw.githubusercontent.com/levychain/openline/main/src/openline/data/nanp_blocks.txt.gz"
 ADDED = ["e164", "valid", "country", "type", "carrier", "source", "confidence", "reason"]
-_PHONE_HEADER = re.compile(r"phone|mobile|cell|tel\b|telephone|number|whatsapp|sms", re.I)
 SPLITS = ("mobile", "landline", "invalid", "other")
 
 
@@ -54,8 +53,15 @@ def cmd_check(args) -> int:
     return 0 if all(r.valid for r in results) else 1
 
 
-def _read_csv(path: str) -> tuple[list[str], list[dict]]:
-    """Read a CSV the way Excel and CRMs export them (UTF-8, UTF-16, Windows-1252; comma, semicolon or tab)."""
+class CsvProblem(Exception):
+    pass
+
+
+def _read_csv(path: str) -> tuple[list[str], list[list[str]]]:
+    """Read a CSV the way Excel and CRMs export them (UTF-8, UTF-16, Windows-1252; comma, semicolon or tab).
+
+    Returns (header, rows) as plain lists, so duplicate header names and ragged rows lose nothing.
+    """
     raw = open(path, "rb").read()
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         text = raw.decode("utf-16")
@@ -66,83 +72,141 @@ def _read_csv(path: str) -> tuple[list[str], list[dict]]:
             text = raw.decode("cp1252", errors="replace")
     first = text.split("\n", 1)[0]
     delim = max(",;\t", key=first.count) if first.count(";") or first.count("\t") else ","
-    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=delim)
-    rows = list(reader)
-    return [f for f in (reader.fieldnames or []) if f is not None], rows
+    csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delim))
+    except csv.Error as exc:
+        raise CsvProblem(f"Couldn't read {path} as CSV: {exc}") from exc
+    rows = [r for r in rows if r]                      # blank lines carry nothing
+    if not rows:
+        return [], []
+    header, body = rows[0], rows[1:]
+    width = max([len(header)] + [len(r) for r in body])
+    # Cells past the last header get a column of their own instead of being dropped.
+    header = header + [f"extra_{i}" for i in range(1, width - len(header) + 1)]
+    body = [r + [""] * (width - len(r)) for r in body]
+    return header, body
+
+
+_NUMBERISH = re.compile(r"^[\s+\d().\-]+$")
 
 
 def _safe_cell(value):
-    # Stop spreadsheet apps from running text that came from a data file as a formula.
-    if isinstance(value, str) and value[:1] in ("=", "-", "@"):
+    """Stop spreadsheet apps from running a cell as a formula (CSV injection).
+
+    A cell that starts with = or @, or with + or - followed by anything other than a plain
+    number, gets a leading apostrophe. Phone numbers like +1 907 202 1234 are left alone.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+    first = value[0]
+    if first in ("=", "@", "\t", "\r") or (first in "+-" and not _NUMBERISH.match(value)):
         return "'" + value
     return value
 
 
-def find_phone_column(fields: list[str], rows: list[dict]) -> str | None:
-    named = [f for f in fields if _PHONE_HEADER.search(f or "")]
-    if len(named) == 1:
-        return named[0]
-    if len(named) > 1:
-        # Prefer the column with the most cells that look like numbers.
-        def score(f):
-            return sum(1 for r in rows[:200] if len(re.sub(r"\D", "", r.get(f) or "")) >= 7)
-        best = max(named, key=score)
-        return best if score(best) else None
-    return None
+def _header_tokens(name: str) -> list[str]:
+    name = name or ""
+    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)          # WorkPhone -> Work Phone
+    return [t for t in re.split(r"[^a-z]+", (spaced + " " + name).lower()) if t]
+
+
+_PHONE_WORDS = {"phone", "mobile", "cell", "cellphone", "cellular", "tel", "telephone", "whatsapp", "sms",
+                "telefon", "telefono", "movil", "handy", "landline", "fax"}
+
+
+def _looks_like_phone_header(name: str) -> bool:
+    tokens = _header_tokens(name)
+    if any(t in _PHONE_WORDS or t.endswith("phone") for t in tokens):
+        return True
+    # "Contact Number" yes, "Account Number" / "Order Number" no
+    return "number" in tokens and any(t in ("contact", "work", "home", "primary", "direct", "office") for t in tokens)
+
+
+def _number_like_share(rows: list[list[str]], idx: int) -> float:
+    cells = [r[idx].strip() for r in rows[:500] if r[idx].strip()]
+    if not cells:
+        return 0.0
+    good = sum(1 for c in cells if 7 <= sum(ch.isdigit() for ch in c) <= 15)
+    return good / len(cells)
+
+
+def find_phone_column(header: list[str], rows: list[list[str]]) -> int | None:
+    """Index of the phone column: a header that names a phone AND cells that look like phone numbers."""
+    named = [i for i, h in enumerate(header) if _looks_like_phone_header(h)]
+    if not named:
+        return None
+    if not rows:
+        return named[0] if len(named) == 1 else None
+    best = max(named, key=lambda i: _number_like_share(rows, i))
+    return best if _number_like_share(rows, best) >= 0.5 else None
 
 
 def cmd_csv(args) -> int:
-    if not os.path.exists(args.input):
+    if not os.path.isfile(args.input):
         print(f"No such file: {args.input}", file=sys.stderr)
         return 2
     base = os.path.splitext(os.path.basename(args.input))[0]
     out_dir = args.output_dir or os.path.join(os.path.dirname(os.path.abspath(args.input)), base + "_openline")
-    fields, rows = _read_csv(args.input)
-    if not fields:
+    outputs = {name: os.path.join(out_dir, name + ".csv") for name in ("checked",) + SPLITS}
+    src = os.path.realpath(args.input)
+    if any(os.path.realpath(p) == src for p in outputs.values()):
+        print(f"That would overwrite your input file ({args.input}). Pick another folder with -o.", file=sys.stderr)
+        return 2
+    try:
+        header, rows = _read_csv(args.input)
+    except CsvProblem as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if not header:
         print("That file has no header row.", file=sys.stderr)
         return 2
-    column = args.column or find_phone_column(fields, rows)
-    if column not in fields:
-        print(f"Couldn't tell which column holds the phone numbers. Columns: {fields}  (pick one with -c)", file=sys.stderr)
+    if args.column:
+        matches = [i for i, h in enumerate(header) if h == args.column]
+        if not matches and args.column.isdigit() and 1 <= int(args.column) <= len(header):
+            matches = [int(args.column) - 1]
+        col = matches[0] if matches else None
+    else:
+        col = find_phone_column(header, rows)
+    if col is None:
+        print(f"Couldn't tell which column holds the phone numbers. Columns: {header}\n"
+              "Pick one with -c NAME (or -c 2 for the second column).", file=sys.stderr)
         return 2
     checker = _checker(args)
-    names = {a: ("phone_" + a if "phone_" + a not in fields else "openline_" + a) for a in ADDED}
-    out_fields = fields + [names[a] for a in ADDED]
+    taken = set(header)
+    names = [("phone_" + a if "phone_" + a not in taken else "openline_" + a) for a in ADDED]
+    out_header = header + names
     os.makedirs(out_dir, exist_ok=True)
     cache: dict[str, LineResult] = {}
     counts: Counter[str] = Counter()
-    buckets: dict[str, list[dict]] = {s: [] for s in SPLITS}
-    checked: list[dict] = []
+    buckets: dict[str, list[list]] = {s: [] for s in SPLITS}
+    checked: list[list] = []
     for row in rows:
-        cell = row.get(column) or ""
+        cell = row[col]
         if cell not in cache:
             cache[cell] = checker.check(cell)
         r = cache[cell]
         d = r.to_dict()
-        new = {k: v for k, v in row.items() if k is not None}
-        for a in ADDED:
-            new[names[a]] = "" if d[a] is None else _safe_cell(d[a]) if a in ("carrier", "reason") else d[a]
+        new = [_safe_cell(c) for c in row] + [("" if d[a] is None else _safe_cell(d[a])) for a in ADDED]
         checked.append(new)
         counts[r.type] += 1
         buckets[r.type if r.type in ("mobile", "landline", "invalid") else "other"].append(new)
 
-    def dump(name: str, data: list[dict]) -> str:
-        path = os.path.join(out_dir, name)
-        with open(path, "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=out_fields, extrasaction="ignore")
-            w.writeheader()
+    def dump(name: str, data: list[list]) -> None:
+        with open(outputs[name], "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow([_safe_cell(h) for h in out_header])
             w.writerows(data)
-        return path
 
-    dump("checked.csv", checked)
+    dump("checked", checked)
     for s in SPLITS:
-        dump(s + ".csv", buckets[s])
-    summary = {"rows": len(rows), "column": column, "counts": dict(counts), "folder": out_dir,
+        dump(s, buckets[s])
+    summary = {"rows": len(rows), "column": header[col], "counts": dict(counts), "folder": out_dir,
                "files": ["checked.csv"] + [s + ".csv" for s in SPLITS]}
     if args.json:
         print(json.dumps(summary, indent=2))
     else:
-        print(f"Checked {len(rows):,} rows from column '{column}': "
+        print(f"Checked {len(rows):,} rows from column '{header[col]}': "
               + ", ".join(f"{n:,} {t}" for t, n in counts.most_common()))
         print(f"Wrote checked.csv, mobile.csv, landline.csv, invalid.csv and other.csv to {out_dir}")
         if counts["mobile"] + counts["landline"] + counts["voip"]:
@@ -171,6 +235,13 @@ def cmd_info(args) -> int:
 
 
 def cmd_update_data(args) -> int:
+    if args.npa and not args.rebuild:
+        print("--npa only works with --rebuild.", file=sys.stderr)
+        return 2
+    if args.npa and not args.output:
+        print("A table with only some area codes would replace your full one and turn every other "
+              "US/Canada number into `unknown`.\nWrite it somewhere else with -o FILE.", file=sys.stderr)
+        return 2
     target = args.output or USER_DATA
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
     fd, tmp = tempfile.mkstemp(suffix=".gz", dir=os.path.dirname(os.path.abspath(target)))
@@ -189,6 +260,7 @@ def cmd_update_data(args) -> int:
             with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as fh:
                 shutil.copyfileobj(resp, fh)
         try:
+            # A partial table (--npa, always with -o) is the only one allowed to be small.
             table = validate_file(tmp, min_prefixes=1 if args.npa else 100_000)
         except Exception as exc:
             print(f"The new file doesn't look right, so nothing was changed: {exc}", file=sys.stderr)
@@ -226,7 +298,7 @@ def main(argv=None) -> int:
 
     b = sub.add_parser("csv", help="check a CSV: adds columns and writes mobile / landline / invalid / other files")
     b.add_argument("input")
-    b.add_argument("-c", "--column", help="the phone column (default: found from the header)")
+    b.add_argument("-c", "--column", help="the phone column, by name or position (default: found from the header and cells)")
     b.add_argument("-o", "--output-dir", help="folder for the new files (default: <input name>_openline next to the input)")
     b.add_argument("--json", action="store_true", help="print the summary as JSON")
     common(b)

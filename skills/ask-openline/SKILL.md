@@ -44,7 +44,7 @@ Nobody can tell from the digits alone whether a US number was ported. A live loo
 
 ## Common questions
 
-**Why did a US number come back `unknown`?** Read `reason`. `company_type_unknown`: the block's holder isn't classified in the public data. `prefix_not_assigned_in_old_data`: no carrier holds the prefix but the bundled table is over 60 days old, so openline won't call it invalid. Run `openline update-data`.
+**Why did a US number come back `unknown`?** Read `reason`. `company_type_unknown`: the block's holder isn't classified in the public data. `paging_company_block`: the block belongs to a pager company. `block_not_assigned_unverified`: the table shows no holder for that block of 1,000, but that part of the data can't be cross-checked, so openline won't call the number dead. `prefix_not_assigned_in_old_data`: no carrier holds the prefix but the table is over 60 days old. Run `openline update-data`.
 
 **Why `invalid` with `prefix_not_assigned`?** No carrier has that prefix (555-01XX film numbers, typos). The number can't ring.
 

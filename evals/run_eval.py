@@ -22,7 +22,7 @@ import phonenumbers  # noqa: E402
 from phonenumbers import PhoneNumberType as T  # noqa: E402
 
 import openline  # noqa: E402
-from openline.checker import Checker  # noqa: E402
+from openline.checker import Checker, company_answer  # noqa: E402
 from openline.nanp import BlockTable  # noqa: E402
 
 CLASSES = ["mobile", "landline", "voip", "toll_free", "premium", "unknown", "invalid"]
@@ -101,6 +101,31 @@ def confusion_md(conf):
     return "\n".join(lines)
 
 
+def number_space(table):
+    """Share of assigned US/Canada thousands blocks behind each kind of answer, and how much the eval scores."""
+    sys.path.insert(0, HERE)
+    from company_labels import label_for
+    paths = Counter()
+    labelled = Counter()
+    labelled_whole = Counter()
+    empty = 0
+    for entry in table.prefixes.values():
+        pooled = "," in entry
+        holders = entry.split(",") if pooled else [entry] * 10
+        for ocn in holders:
+            if not ocn:
+                empty += 1
+                continue
+            ctype, name = table.ocns.get(ocn, ("?", ""))
+            reason = company_answer(ctype, name)[2]
+            paths[reason] += 1
+            if label_for(name):
+                labelled[reason] += 1
+                if not pooled:
+                    labelled_whole[reason] += 1
+    return paths, labelled, labelled_whole, empty
+
+
 def mixed_countries():
     """Countries where libphonenumber can't separate mobile from landline (outside +1)."""
     out = []
@@ -136,7 +161,8 @@ def main(argv=None) -> int:
         for f in failures:
             print("BELOW FLOOR:", f)
         print("eval floors:", "FAILED" if failures else "ok",
-              f"(NANP accuracy {fmt(nanp[2])}, world accuracy {fmt(world[2])}, {len(rows):,} rows)")
+              f"(nanp_official agreement {fmt(by_part['nanp_official'][2])}, intl_plan agreement "
+              f"{fmt(by_part['intl_plan'][2])}, {len(rows):,} rows)")
         return 1 if failures else 0
 
     info = table.info()
@@ -166,19 +192,79 @@ def main(argv=None) -> int:
       "world it measures whether openline's answer matches the country's published numbering plan. "
       "**It does not measure ported numbers**, and no free dataset can. See the last section before quoting any number here.")
     w("")
+    paths, labelled, labelled_whole, empty = number_space(table)
+    total_blocks = sum(paths.values())
+    scored_share = sum(labelled_whole.values()) / total_blocks
     w("## Headline")
     w("")
-    w("| group | numbers | accuracy | coverage (answer is not `unknown`) |")
-    w("| --- | ---: | ---: | ---: |")
-    for name, s in (("US / Canada / +1 (NANP)", nanp), ("Rest of the world", world)):
-        n = sum(sum(v.values()) for v in s[3].values())
-        w(f"| {name} | {n:,} | {fmt(s[2])} | {fmt(s[1])} |")
+    w("These are **agreement rates on original assignment**, not real-world accuracy. Read the next section before "
+      "using either number.")
     w("")
-    w("Both rows leave out the `intl_examples` part, which is circular (see below). Coverage is counted over numbers "
-      "whose expected type is not `unknown`.")
+    w("| part | numbers | agreement with the labels | what the labels are |")
+    w("| --- | ---: | ---: | --- |")
+    w(f"| US / Canada: mobile vs landline vs VoIP (`nanp_official`) | {n_part['nanp_official']:,} | "
+      f"{fmt(by_part['nanp_official'][2])} | Official holder of the prefix + a hand-made list of what ~40 large, "
+      "unambiguous carriers are |")
+    w(f"| Rest of the world (`intl_plan`) | {n_part['intl_plan']:,} | {fmt(by_part['intl_plan'][2])} | "
+      "National numbering plans for 21 countries, coded by hand |")
+    w(f"| Published switchboards (`published`) | {n_part['published']:,} | {fmt(by_part['published'][2])} | "
+      "Numbers printed on the institution's own page |")
+    w("")
+    w("## How much of the US/Canada number space the first row covers")
+    w("")
+    w(f"The table has {total_blocks:,} assigned thousands blocks. The eval can only score a block when its holder is one "
+      f"of the hand-labelled companies **and** the prefix is not pooled (so the official report names the holder of every "
+      f"number in it). That is **{scored_share:.1%}** of assigned blocks. Sampling is balanced by label (up to 3,000 per "
+      "label per country), so the score is not weighted the way real lists are.")
+    w("")
+    w("| answer openline gives | share of assigned blocks | of which the eval can label | scored (labelled and not pooled) | how it is scored |")
+    w("| --- | ---: | ---: | ---: | --- |")
+    how = {
+        "original_assignment_wireless_carrier": "against official holder + hand label",
+        "original_assignment_incumbent_wireline": "against official holder + hand label",
+        "original_assignment_voip_carrier": "circular: the eval's VoIP list and the classifier's were written by the same author",
+        "original_assignment_competitive_wireline": "**not scored**: no independent label exists for these carriers",
+        "original_assignment_wireless_carrier_by_name": "mostly MetroPCS, which the eval labels mobile; pooled prefixes are not scored",
+        "paging_company_block": "against hand label (`unknown`)",
+        "company_type_unknown": "not scored",
+    }
+    label = {
+        "original_assignment_wireless_carrier": "`mobile` 0.85 (wireless carrier)",
+        "original_assignment_incumbent_wireline": "`landline` 0.75 (incumbent)",
+        "original_assignment_voip_carrier": "`voip` 0.7 (internet-phone wholesaler)",
+        "original_assignment_competitive_wireline": "`landline` 0.6 (other competitive carrier)",
+        "original_assignment_wireless_carrier_by_name": "`mobile` 0.75 (mobile carrier by name)",
+        "paging_company_block": "`unknown` (paging company)",
+        "company_type_unknown": "`unknown` (company of unknown kind)",
+    }
+    for reason, n in paths.most_common():
+        w(f"| {label.get(reason, reason)} | {n / total_blocks:.1%} | {labelled[reason] / total_blocks:.1%} | "
+          f"{labelled_whole[reason] / total_blocks:.1%} | {how.get(reason, '')} |")
+    w("")
+    w(f"On top of these, {empty:,} thousands blocks in pooled prefixes have no holder in the table. openline answers "
+      "`unknown` for numbers in them (reason `block_not_assigned_unverified`). Nothing here scores that.")
+    w("")
+    w("So: the first headline row says the table and the official reports agree about who holds a prefix, and that "
+      "the company kinds in the table match what the big carriers are known to be. It says nothing about the "
+      f"{paths['original_assignment_competitive_wireline'] / total_blocks:.0%} of blocks held by other competitive "
+      "carriers, where openline's `landline` answer is weakest, and nothing about ported numbers.")
+    w("")
+    w("## Per country group")
+    w("")
+    w("Precision, recall and F1 per class over every independent part of the dataset (everything except "
+      "`intl_examples`). The US/Canada group includes easy rows (toll-free, 900, fictional 555 numbers) that lift "
+      "its overall figure; read the per-class rows.")
+    w("")
+    w("| group | numbers | agreement | coverage (answer is not `unknown`) |")
+    w("| --- | ---: | ---: | ---: |")
+    for name, g in (("US / Canada / +1 (NANP)", nanp), ("Rest of the world", world)):
+        n = sum(sum(v.values()) for v in g[3].values())
+        w(f"| {name} | {n:,} | {fmt(g[2])} | {fmt(g[1])} |")
+    w("")
+    w("Coverage is counted over numbers whose expected type is not `unknown`.")
     w("")
     for title, s in (("US / Canada / +1 (NANP), all independent parts", nanp), ("Rest of the world, all independent parts", world)):
-        w(f"## {title}")
+        w(f"### {title}")
         w("")
         w(table_md(s[0]))
         w("")
@@ -195,10 +281,13 @@ def main(argv=None) -> int:
         "nanp_special": "+1 toll-free and 900 numbers, fictional 555-01XX numbers and impossible area codes.",
         "published": "Switchboard numbers printed on the institution's own contact page, each checked by fetching the page "
                      "(`evals/published_numbers.csv`). Small on purpose: only numbers that could be verified are in.",
-        "intl_plan": "Numbers synthesised at random inside ranges that national regulators assign to one type (the table at the "
-                     "top of `evals/build_dataset.py`, 24 countries). Independent of libphonenumber's metadata. Most misses here "
-                     "are `invalid`: the random number fell in a sub-range that libphonenumber says is not allocated, "
-                     "which is a property of synthetic numbers more than of real lists.",
+        "intl_plan": "Numbers synthesised at random inside ranges that each country's numbering plan gives to one type. The "
+                     "ranges were coded by hand from the author's knowledge of 21 national plans (the table at the top of "
+                     "`evals/build_dataset.py`; each row names the regulator). They are not copied from libphonenumber, "
+                     "but they are coarse: first digits only. Every miss here is a number openline called `invalid` "
+                     "because libphonenumber has no operator for that sub-range. That means the hand-coded ranges are "
+                     "wider than what is really allocated; it is a weakness of these labels, and it also means this "
+                     "part cannot show how openline does on sub-ranges it rejects.",
         "intl_examples": "libphonenumber's own example number for every region and type, where the example has one clear type. "
                          "**Circular**: openline uses libphonenumber for these, so this only proves the mapping and "
                          "plumbing are right across every country. Not included in the headline.",
@@ -212,7 +301,7 @@ def main(argv=None) -> int:
         wrong = sum(v for e in conf for g, v in conf[e].items() if g != e)
         as_invalid = sum(v for e in conf for g, v in conf[e].items() if g == "invalid" and e != "invalid")
         as_unknown = sum(v for e in conf for g, v in conf[e].items() if g == "unknown" and e != "unknown")
-        w(f"Accuracy {fmt(acc)}, coverage {fmt(cov)}. Of {wrong:,} misses, {wrong - as_invalid - as_unknown:,} gave a wrong type, "
+        w(f"Agreement {fmt(acc)}, coverage {fmt(cov)}. Of {wrong:,} misses, {wrong - as_invalid - as_unknown:,} gave a wrong type, "
           f"{as_invalid:,} were called `invalid` and {as_unknown:,} `unknown`.")
         w("")
         w(table_md(stats))
@@ -243,6 +332,9 @@ def main(argv=None) -> int:
       "There is no free, public list of ported numbers to score against, so the size of this error is unknown. "
       "The scores above are an upper bound on real-world accuracy for US and Canadian numbers, not an estimate of it. "
       "Only a live lookup (exact mode, with the user's own Twilio key) sees ports.")
+    w("1b. **Most of the US/Canada number space.** See the coverage table near the top: the score covers the share of "
+      "blocks held by large labelled carriers in non-pooled prefixes. Blocks held by other competitive carriers, "
+      "blocks in pooled prefixes, and empty blocks are not scored at all.")
     w("2. **Pooled prefixes.** The official NANPA report names one holder per prefix. In pooled prefixes the ten "
       "thousands blocks can belong to different companies, and the official block-level report is not available as a "
       "public download. So `nanp_official` only uses non-pooled prefixes. Block-level answers in pooled prefixes rest on "
@@ -274,13 +366,13 @@ def main(argv=None) -> int:
     w("")
     w("- **landline expected, mobile given (Puerto Rico Telephone / Claro, MTS Inc.).** Each of these incumbents uses one "
       "company name for its wireline and its mobile network. The official report shows only the name; openline's table "
-      "files these particular prefixes as wireless. The label says landline because the company is an incumbent. For "
-      "these prefixes the table may well be right and the label wrong. They are counted as misses anyway.")
+      "files these particular prefixes as wireless. The eval cannot tell which is right. They are counted as misses.")
     w("- **Yale's switchboard.** The whole 203-432 prefix is now held by Bandwidth (the official NANPA report agrees), "
       "so openline says `voip`. The desk phones are still a university switchboard. Both descriptions are true, "
       "and it shows how thin the line between `landline` and `voip` is.")
-    w("- **`invalid` in `intl_plan`.** Random digits inside a real range sometimes land in a sub-range no operator holds. "
-      "libphonenumber rejects those, and openline reports them as `invalid`. Real lists hit this far less than random digits do.")
+    w("- **`invalid` in `intl_plan`.** Random digits inside a hand-coded range sometimes land in a sub-range that "
+      "libphonenumber has no operator for, and openline reports them as `invalid`. Whether each of those sub-ranges "
+      "is truly unallocated was not checked.")
     w("")
     if failures:
         w("## Below floor")
@@ -290,7 +382,8 @@ def main(argv=None) -> int:
         w("")
     with open(os.path.join(HERE, "report.md"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(L))
-    print(f"wrote evals/report.md  (NANP accuracy {fmt(nanp[2])}, world accuracy {fmt(world[2])})")
+    print(f"wrote evals/report.md  (nanp_official agreement {fmt(by_part['nanp_official'][2])}, "
+          f"intl_plan agreement {fmt(by_part['intl_plan'][2])}, scored share of US/Canada blocks {scored_share:.1%})")
     return 0
 
 

@@ -122,9 +122,10 @@ def test_no_country_code_and_no_region():
     assert r.type == "invalid" and r.reason == "missing_country_code"
 
 
-def test_missing_plus_is_flagged(checker):
+def test_missing_plus_is_flagged_and_less_sure(checker):
     r = checker.check("447911123456")
     assert r.type == "mobile" and r.reason.endswith("assumed_missing_plus")
+    assert r.confidence == 0.7 < checker.check("+447911123456").confidence
 
 
 def test_default_region_wins_over_missing_plus_guess(checker):
@@ -161,7 +162,6 @@ def test_clean_cell_keeps_full_precision():
     ("+61293744000", "landline", "landline_range"),
     ("+972502345678", "mobile", "mobile_range"),
     ("+97231234567", "landline", "landline_range"),
-    ("+18765551234", "mobile", "mobile_range"),
 ])
 def test_range_types(checker, raw, kind, reason):
     r = checker.check(raw)
@@ -216,11 +216,22 @@ def test_nanp_country_comes_from_the_number(checker):
     assert checker.check("907-200-1234").country == "US"
 
 
-def test_unassigned_prefix_and_block_are_invalid_when_data_is_fresh(checker):
-    for raw, reason in (("907-555-0123", "prefix_not_assigned"), ("907-202-9234", "block_not_assigned")):
-        r = checker.check(raw)
-        assert (r.valid, r.type, r.reason, r.source) == (False, "invalid", reason, "nanp_block")
-        assert r.e164 and r.confidence < 1
+def test_unassigned_prefix_is_invalid_when_data_is_fresh_and_official(checker):
+    r = checker.check("907-555-0123")
+    assert (r.valid, r.type, r.reason, r.source, r.confidence) == (False, "invalid", "prefix_not_assigned", "nanp_block", 0.85)
+    assert r.e164 == "+19075550123"
+
+
+def test_empty_block_is_unknown_not_invalid(checker):
+    # An empty thousands block rests on one unofficial source: too thin to call a number dead.
+    r = checker.check("907-202-9234")
+    assert (r.valid, r.type, r.reason, r.confidence) == (True, "unknown", "block_not_assigned_unverified", 0.0)
+
+
+def test_unassigned_prefix_outside_official_coverage_is_unknown(checker):
+    # Guam is in the table but (in this fixture) not in the official reports' coverage.
+    r = checker.check("+1 671 555 0123")
+    assert (r.valid, r.type, r.reason) == (True, "unknown", "prefix_not_assigned_unverified")
 
 
 def test_unassigned_prefix_is_only_unknown_when_data_is_old(tmp_path):
@@ -236,9 +247,37 @@ def test_area_code_missing_from_table_is_unknown(checker):
     assert (r.type, r.reason, r.valid) == ("unknown", "area_code_not_in_block_data", True)
 
 
-def test_nanp_confidence_is_never_certain(checker):
-    for raw in ("907-202-1234", "907-200-1234", "907-202-5234", "907-202-7234"):
-        assert 0 < checker.check(raw).confidence < 0.9
+def test_block_table_answers_never_exceed_085(checker):
+    for raw in ("907-202-1234", "907-200-1234", "907-202-5234", "907-202-7234", "907-202-8234", "907-555-0123",
+                "907-203-1234", "907-205-1234", "907-202-9234", "+13105550123"):
+        r = checker.check(raw)
+        assert r.source == "nanp_block" and r.confidence <= 0.85, r
+
+
+@pytest.mark.parametrize("raw,kind", [
+    ("+1 876 555 1234", "mobile"),       # Jamaica
+    ("+1 242 357 1234", "mobile"),       # Bahamas
+    ("+1 684 633 1234", "landline"),     # American Samoa
+])
+def test_plus_one_countries_answered_by_ranges_get_nanp_caution(checker, raw, kind):
+    r = checker.check(raw)
+    assert (r.type, r.source, r.confidence) == (kind, "libphonenumber", 0.8)
+    assert r.reason.endswith("_range_nanp")
+
+
+def test_no_plus_one_type_answer_is_above_085():
+    """Every +1 region libphonenumber knows: mobile / landline / voip answers stay at or under 0.85."""
+    c = Checker("US")
+    for region in phonenumbers.SUPPORTED_REGIONS:
+        if phonenumbers.country_code_for_region(region) != 1:
+            continue
+        for t in (T.MOBILE, T.FIXED_LINE, T.VOIP):
+            num = phonenumbers.example_number_for_type(region, t)
+            if num is None:
+                continue
+            r = c.check(phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164))
+            if r.type in ("mobile", "landline", "voip"):
+                assert r.confidence <= 0.85, (region, r)
 
 
 # ---------------------------------------------------------------- exact mode (user's own key)
@@ -263,6 +302,28 @@ def test_exact_lookup_is_not_used_where_ranges_already_answer(table):
     assert c.check("banana").type == "invalid"
     assert c.check("+18005550199").type == "toll_free"
     assert calls == []
+
+
+def test_exact_lookup_is_made_once_per_number_however_it_is_written(table):
+    calls = []
+    c = Checker("US", table=table, lookup=lambda n: calls.append(n) or {"type": "mobile", "provider": "twilio"})
+    for raw in ("907-200-1234", "(907) 200-1234", "+1 907 200 1234", "9072001234"):
+        assert c.check(raw).source == "user_lookup"
+    assert calls == ["+19072001234"]
+
+
+def test_exact_lookup_stops_after_repeated_failures(table):
+    calls = []
+
+    def boom(e164):
+        calls.append(e164)
+        raise OSError("network down")
+
+    c = Checker("US", table=table, lookup=boom)
+    results = [c.check(f"907-200-12{i:02d}") for i in range(10)]
+    assert len(calls) == 3
+    assert all(r.type == "landline" and r.source == "nanp_block" for r in results)
+    assert "exact_lookup_skipped_after_failures" in results[-1].reason
 
 
 def test_exact_lookup_failure_keeps_the_free_answer(table):
@@ -304,9 +365,29 @@ def test_module_level_check_uses_the_bundled_table():
 
 # ---------------------------------------------------------------- edge cases promised in docs/edge-cases.md
 
-def test_vanity_number(checker):
+def test_vanity_number_is_converted_and_flagged(checker):
     r = checker.check("1-800-FLOWERS")
     assert (r.e164, r.type) == ("+18003569377", "toll_free")
+    assert r.reason == "toll_free_range; letters_read_as_digits"
+    assert "letters_read_as_digits" not in checker.check("1-800-356-9377").reason
+
+
+@pytest.mark.parametrize("raw", ["+1 907 202 1234 (fax)", "cell: 907-202-1234", "Phone: (907) 202-1234", "907-202-1234 mobile",
+                                 "Tel. 907-202-1234", "907-202-1234 (home)", "work 907.202.1234"])
+def test_labels_next_to_a_number_are_not_read_as_digits(checker, raw):
+    r = checker.check(raw)
+    assert (r.e164, r.type) == ("+19072021234", "mobile")
+    assert "letters_read_as_digits" not in r.reason
+
+
+def test_label_does_not_swallow_an_extension(checker):
+    r = checker.check("office 907-202-1234 ext 22")
+    assert (r.e164, r.extension) == ("+19072021234", "22")
+
+
+@pytest.mark.parametrize("raw", ["fax", "home", "phone:", "(mobile)"])
+def test_label_alone_is_not_a_number(checker, raw):
+    assert checker.check(raw).reason == "not_a_number"
 
 
 @pytest.mark.parametrize("raw", ["911", "311", "12345", "67890"])

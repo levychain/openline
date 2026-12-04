@@ -24,8 +24,11 @@ CONF_NANP_WIRELESS_BY_NAME = 0.75  # filed as a competitive carrier, but the nam
 CONF_NANP_INCUMBENT = 0.75   # block assigned to the incumbent phone company
 CONF_NANP_COMPETITIVE = 0.6  # block assigned to a competitive carrier (cable, business lines)
 CONF_NANP_VOIP = 0.7         # block assigned to a carrier that mostly serves internet phone services
-CONF_NOT_ASSIGNED = 0.9      # nobody holds the prefix or block, and the table is fresh
-FRESH_DAYS = 60              # how long we trust "nobody holds this block"
+CONF_NANP_RANGE = 0.8        # +1 Caribbean / Pacific ranges from libphonenumber: same porting blind spot as the US
+CONF_NOT_ASSIGNED = 0.85     # no carrier holds the prefix, per the official reports, and the table is fresh
+CONF_GUESSED_PLUS = 0.7      # ceiling when we had to assume a missing "+"
+FRESH_DAYS = 60              # how long we trust "nobody holds this prefix"
+MAX_LOOKUP_FAILURES = 3      # exact mode: stop calling the paid lookup after this many failures in a row
 
 _RANGE_TYPES = {
     T.MOBILE: ("mobile", CONF_RANGE, "mobile_range"),
@@ -43,6 +46,11 @@ _RANGE_TYPES = {
 _SCI = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?[eE]\+?\d+\s*$")
 _FLOAT_TAIL = re.compile(r"^(\+?\d{7,})\.0+$")
 _HAS_DIGIT = re.compile(r"\d")
+# Words people put next to a number. Removed before parsing so "(fax)" isn't read as the digits 329.
+_LABEL = re.compile(r"(?i)\b(?:fax|home|work|office|cell|cellular|cellphone|mobile|mob|phone|ph|tel|telephone|direct|"
+                    r"main|whatsapp|sms|text|voice|landline|primary|secondary|other|number|no)\b\s*[.:]?")
+_EXT_WORD = re.compile(r"(?i)\b(?:extension|ext|x)\b\.?")
+_LETTER = re.compile(r"[A-Za-z]")
 
 
 @dataclass
@@ -89,7 +97,15 @@ def clean_cell(raw) -> tuple[str, str | None]:
     m = _FLOAT_TAIL.match(text)                   # 12125550123.0 (a number column read as float)
     if m:
         text = m.group(1)
+    text = re.sub(r"\(\s*\)", " ", _LABEL.sub(" ", text)).strip(" ,;:")
+    if not text:
+        return "", "not_a_number"
     return text, None
+
+
+def has_vanity_letters(text: str) -> bool:
+    """Letters that libphonenumber will turn into digits (1-800-FLOWERS), not an extension marker."""
+    return bool(_LETTER.search(_EXT_WORD.sub(" ", text)))
 
 
 def _parse(text: str, region: str | None):
@@ -126,12 +142,33 @@ def _parse(text: str, region: str | None):
     return num, ""
 
 
+def company_answer(company_type: str, company: str) -> tuple[str, float, str]:
+    """(type, confidence, reason) for a block held by this company. The whole US/Canada judgement is here."""
+    name = (company or "").upper()
+    if company_type in ("W", "C") and PAGER_NAME.search(name):
+        return "unknown", 0.0, "paging_company_block"
+    if company_type == "W":
+        return "mobile", CONF_NANP_WIRELESS, "original_assignment_wireless_carrier"
+    if company_type == "I":
+        return "landline", CONF_NANP_INCUMBENT, "original_assignment_incumbent_wireline"
+    if company_type == "C":
+        if WIRELESS_NAME.search(name):
+            # A mobile carrier filed under a competitive-carrier company code (MetroPCS, for one).
+            return "mobile", CONF_NANP_WIRELESS_BY_NAME, "original_assignment_wireless_carrier_by_name"
+        if VOIP_NAME.search(name):
+            return "voip", CONF_NANP_VOIP, "original_assignment_voip_carrier"
+        return "landline", CONF_NANP_COMPETITIVE, "original_assignment_competitive_wireline"
+    return "unknown", 0.0, "company_type_unknown"
+
+
 class Checker:
     def __init__(self, default_region: str | None = "US", table: BlockTable | None = None, lookup=None):
         """`lookup` is an optional callable(e164) -> dict used for the paid exact mode."""
         self.default_region = (default_region or "").upper() or None
         self.table = table or default_table()
         self.lookup = lookup
+        self._lookup_cache: dict[str, dict] = {}     # one paid lookup per number, however it was written
+        self._lookup_failures = 0
 
     def check(self, raw, region: str | None = None) -> LineResult:
         original = "" if raw is None else str(raw)
@@ -170,6 +207,10 @@ class Checker:
         result: LineResult
         if ntype in _RANGE_TYPES:
             kind, conf, reason = _RANGE_TYPES[ntype]
+            if num.country_code == 1 and kind in ("mobile", "landline", "voip"):
+                # A +1 country whose ranges libphonenumber does separate (Jamaica, Bahamas...). Still the
+                # North American plan, so it gets the same caution as a US block answer.
+                conf, reason = CONF_NANP_RANGE, reason + "_nanp"
             name = _carrier.name_for_number(num, "en") or None
             result = LineResult(original, True, e164, country, kind, name, "libphonenumber", conf, reason, ext)
         elif ntype == T.FIXED_LINE_OR_MOBILE and num.country_code == 1:
@@ -180,8 +221,11 @@ class Checker:
         else:
             result = LineResult(original, True, e164, country, "unknown", None, "libphonenumber", 0.0,
                                 "range_type_unknown", ext)
+        if has_vanity_letters(text):
+            result.reason += "; letters_read_as_digits"
         if note:
             result.reason += "; " + note
+            result.confidence = min(result.confidence, CONF_GUESSED_PLUS)
         if self.lookup and result.valid and (result.source == "nanp_block" or result.type == "unknown"):
             result = self._exact(result)
         return result
@@ -194,33 +238,33 @@ class Checker:
 
         if block.status == "no_data":
             return out("unknown", 0.0, "area_code_not_in_block_data")
-        if block.status in ("prefix_not_assigned", "block_not_assigned"):
+        if block.status == "block_not_assigned":
+            # An empty thousands block rests on one unofficial source with no block-level cross-check.
+            # That is too thin to call a number dead, so say unknown.
+            return out("unknown", 0.0, "block_not_assigned_unverified")
+        if block.status == "prefix_not_assigned":
             age = self.table.age_days()
-            if age is not None and age <= FRESH_DAYS:
-                return out("invalid", CONF_NOT_ASSIGNED, block.status, valid=False)
-            return out("unknown", 0.0, block.status + "_in_old_data")
-        name = block.company or None
-        if block.company_type in ("W", "C") and PAGER_NAME.search(block.company.upper()):
-            return out("unknown", 0.0, "paging_company_block", name=name)
-        if block.company_type == "W":
-            return out("mobile", CONF_NANP_WIRELESS, "original_assignment_wireless_carrier", name=name)
-        if block.company_type == "I":
-            return out("landline", CONF_NANP_INCUMBENT, "original_assignment_incumbent_wireline", name=name)
-        if block.company_type == "C":
-            if WIRELESS_NAME.search(block.company.upper()):
-                # A mobile carrier filed under a competitive-carrier company code (MetroPCS, for one).
-                return out("mobile", CONF_NANP_WIRELESS_BY_NAME, "original_assignment_wireless_carrier_by_name", name=name)
-            if VOIP_NAME.search(block.company.upper()):
-                return out("voip", CONF_NANP_VOIP, "original_assignment_voip_carrier", name=name)
-            return out("landline", CONF_NANP_COMPETITIVE, "original_assignment_competitive_wireline", name=name)
-        return out("unknown", 0.0, "company_type_unknown", name=name)
+            if age is not None and age <= FRESH_DAYS and block.official:
+                return out("invalid", CONF_NOT_ASSIGNED, "prefix_not_assigned", valid=False)
+            return out("unknown", 0.0, "prefix_not_assigned_unverified" if not block.official
+                       else "prefix_not_assigned_in_old_data")
+        kind, conf, reason = company_answer(block.company_type, block.company)
+        return out(kind, conf, reason, name=block.company or None)
 
     def _exact(self, free: LineResult) -> LineResult:
-        try:
-            found = self.lookup(free.e164)
-        except Exception as exc:                   # the paid lookup failing must never lose the free answer
-            free.reason += f"; exact_lookup_failed ({type(exc).__name__})"
-            return free
+        found = self._lookup_cache.get(free.e164)
+        if found is None:
+            if self._lookup_failures >= MAX_LOOKUP_FAILURES:
+                free.reason += "; exact_lookup_skipped_after_failures"
+                return free
+            try:
+                found = self.lookup(free.e164)
+            except Exception as exc:               # the paid lookup failing must never lose the free answer
+                self._lookup_failures += 1
+                free.reason += f"; exact_lookup_failed ({type(exc).__name__})"
+                return free
+            self._lookup_failures = 0
+            self._lookup_cache[free.e164] = found
         kind = found.get("type")
         if kind not in TYPES or kind in ("unknown", "invalid"):
             free.reason += "; exact_lookup_had_no_answer"

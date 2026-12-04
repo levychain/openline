@@ -29,8 +29,8 @@ openline runs on your machine. In free mode no number ever leaves it.
 
 | | What it uses | How good the answer is |
 | --- | --- | --- |
-| **Free and reliable: most of the world** | Google's libphonenumber. Outside the US and Canada, most countries give mobiles and landlines their own number ranges | As good as the country's numbering plan. `+44 7911…` is a UK mobile, full stop |
-| **Free and approximate: US, Canada, +1 Caribbean** | A bundled table of every block of 1,000 numbers, the company it was first assigned to, and whether that company is a mobile carrier, a phone company or an internet-phone wholesaler | The **original** line type. A number that was ported later (a landline moved to a mobile, a mobile moved to an app) still shows its old type. openline can't see that, and says so on every answer |
+| **Free and reliable: most of the world** | Google's libphonenumber. Outside the US and Canada, most countries give mobiles and landlines their own number ranges | As good as the country's numbering plan. `+44 7400…` is a UK mobile, full stop |
+| **Free and approximate: US, Canada and the other +1 countries** | A bundled table of every block of 1,000 numbers, the company it was first assigned to, and whether that company is a mobile carrier, a phone company or an internet-phone wholesaler. (For Caribbean and Pacific +1 countries, libphonenumber's ranges, treated with the same caution) | The **original** line type. A number that was ported later (a landline moved to a mobile, a mobile moved to an app) still shows its old type. openline can't see that, and says so on every answer |
 | **Exact, with your own key** | Twilio Lookup, called with your `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, only when you pass `--exact` | Live and port-aware. Twilio bills you per lookup. This is the only mode that sends numbers anywhere |
 
 Every result is one of seven:
@@ -43,16 +43,19 @@ Every result is one of seven:
 | `toll_free` | 800-style numbers |
 | `premium` | Numbers that charge the caller |
 | `unknown` | The data can't say. Never a guess |
-| `invalid` | Can't exist: wrong length, not a number, or a prefix no carrier holds |
+| `invalid` | Not usable as written: wrong length, not a number, damaged by a spreadsheet, or a US/Canada prefix no carrier holds |
 
-Each one comes with `e164`, `country`, `carrier` (the original one, where known), `source`, a `confidence` between 0 and 1, and a `reason`. US and Canada answers never get a confidence above 0.85. The confidence numbers are stated priors, not measurements.
+Each one comes with `e164`, `country`, `carrier` (the original one, where known), `source`, a `confidence` between 0 and 1, and a `reason`. For +1 numbers, a mobile, landline or VoIP answer never gets a confidence above 0.85. The confidence numbers are stated priors, not measurements.
 
 ```
-$ openline check "+44 7911 123456" "(202) 456-1111" "212-555-0123"
-+447911123456: mobile 0.95 [libphonenumber: mobile_range]  JT
+$ openline check "+44 7400 123456" "(202) 456-1111" "907-201-1234" "212-555-0123"
++447400123456: mobile 0.95 [libphonenumber: mobile_range]  Three
 +12024561111: landline 0.75 [nanp_block: original_assignment_incumbent_wireline]  VERIZON WASHINGTON DC, INC.
++19072011234: mobile 0.85 [nanp_block: original_assignment_wireless_carrier]  CELLCO PARTNERSHIP DBA VERIZON WIRELESS
 +12125550123: invalid [nanp_block: prefix_not_assigned]
 ```
+
+(That is the terminal view. When the output is piped, as it is for an agent, `check` prints JSON with every field.)
 
 For a list:
 
@@ -60,7 +63,7 @@ For a list:
 openline csv leads.csv
 ```
 
-That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `landline.csv`, `invalid.csv` and `other.csv` into a new folder. Your file isn't touched.
+That writes `checked.csv` (your rows plus the new columns) and `mobile.csv`, `landline.csv`, `invalid.csv` and `other.csv` into a new folder. Your file isn't touched: openline refuses to run if an output would land on top of it.
 
 ## Why use it?
 
@@ -74,16 +77,14 @@ openline is not legal advice and it doesn't check consent or do-not-call lists.
 
 ## How accurate is it?
 
-Measured, with the method and every miss listed, in [evals/report.md](https://github.com/levychain/openline/blob/main/evals/report.md). The short version:
+Nobody can say for US and Canadian numbers without paying, because nobody publishes which numbers were ported. What can be measured for free is in [evals/report.md](https://github.com/levychain/openline/blob/main/evals/report.md), with the method and every miss listed:
 
-| Group | Numbers tested | Accuracy | What it was tested against |
+| What was checked | Numbers | Agreement | What that tells you |
 | --- | ---: | ---: | --- |
-| US / Canada | 13,552 | 99.6% | Official NANPA and CNAC assignments. Measures the **original** line type only |
-| Rest of the world | 1,924 | 95.7% | National numbering plans. Every miss was a random test number that fell in an unallocated range and came back `invalid` |
+| US / Canada, against the official NANPA and CNAC reports plus a hand-made list of what about 40 large carriers are | 13,071 | 99.5% | The table finds the right **original** holder and kind for big, unambiguous carriers. It covers about 28% of assigned blocks. It says nothing about ported numbers or about smaller competitive carriers |
+| Rest of the world, against 21 national numbering plans coded by hand | 1,920 | 95.7% | No number got a wrong type. The 83 misses were random test numbers in sub-ranges libphonenumber has no operator for, which openline calls `invalid` |
 
-Per-class precision, recall and F1 are all 0.97 or higher for mobile and landline in both groups.
-
-Read "What this eval cannot measure" in the report before quoting those numbers. Ported numbers are the gap, and no free dataset can measure it.
+These are agreement rates on original assignment, not real-world accuracy. The report's section "What this eval cannot measure" is the important part.
 
 ## Reference
 

@@ -11,7 +11,9 @@ Parts (the `part` column):
                   official NANPA / CNAC code reports, labelled with evals/company_labels.py
   nanp_special    +1 toll-free and premium area codes (FCC / NANPA), and fictional 555-01XX numbers
   published       switchboard numbers printed on the institution's own page (evals/published_numbers.csv)
-  intl_plan       numbers synthesised from national numbering plans (regulators, ITU), hand-coded below
+  intl_plan       numbers synthesised from national numbering plans, hand-coded below from the author's
+                  knowledge of each plan. Each row names the regulator; the prefixes are coarse (first digits
+                  only), so some random numbers fall in sub-ranges nobody holds.
   intl_examples   libphonenumber's own example number for every region and type. Circular on purpose:
                   it checks openline's mapping and plumbing, not libphonenumber. Reported separately.
 """
@@ -38,7 +40,16 @@ from openline.build_data import CNAC_URL, DEFAULT_CACHE, NANPA_URL, cached  # no
 SEED = 20261204
 PER_LABEL_CAP = 3000          # per label, per country, in nanp_official
 UNKNOWN_CAP = 300             # paging companies: few, so they don't pad the headline
-ITU = "https://www.itu.int/oth/T0202.aspx?parent=T0202"
+ITU = "https://www.itu.int/oth/T0202.aspx?parent=T0202"   # ITU-T index of national numbering plans
+REGULATOR = {
+    "GB": "https://www.ofcom.org.uk", "DE": "https://www.bundesnetzagentur.de", "FR": "https://www.arcep.fr",
+    "ES": "https://www.cnmc.es", "IT": "https://www.agcom.it", "NL": "https://www.acm.nl", "AU": "https://www.acma.gov.au",
+    "NZ": "https://www.nad.org.nz", "IL": "https://www.gov.il/en/departments/ministry_of_communications",
+    "JP": "https://www.soumu.go.jp", "IN": "https://dot.gov.in", "BR": "https://www.gov.br/anatel",
+    "ZA": "https://www.icasa.org.za", "CH": "https://www.bakom.admin.ch", "SG": "https://www.imda.gov.sg",
+    "HK": "https://www.ofca.gov.hk", "KR": "https://www.msit.go.kr", "CN": "https://www.miit.gov.cn",
+    "SE": "https://www.pts.se", "IE": "https://www.comreg.ie", "PL": "https://www.uke.gov.pl",
+}
 
 # (region, cc, label, national-number prefixes, total national-number length, authority)
 PLANS = [
@@ -182,7 +193,8 @@ def intl_plan(rng):
             else:
                 n = length
             body = prefix + "".join(str(rng.randrange(10)) for _ in range(n - len(prefix)))
-            out.append((f"+{cc}{body}", label, "world", "intl_plan", f"{region} numbering plan: {authority}", ITU))
+            out.append((f"+{cc}{body}", label, "world", "intl_plan", f"{region} numbering plan: {authority}",
+                        f"{REGULATOR[region]} (regulator); {ITU} (plan index)"))
             made += 1
     return out
 

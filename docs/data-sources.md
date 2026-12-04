@@ -12,9 +12,10 @@ File: `src/openline/data/nanp_blocks.txt.gz` (about 1.8 MB). Built 2026-12-04 by
 
 | | |
 | --- | --- |
-| Prefixes (NPA-NXX) | 232,518 across 446 area codes |
+| Prefixes (NPA-NXX) | 232,525 across 446 area codes |
 | Of those, pooled (a holder per thousands block) | 127,699 |
-| Companies | 3,242 |
+| Companies | 3,243 |
+| Blocks in pooled prefixes with no holder | 113,823 |
 
 ### Where it comes from
 
@@ -32,12 +33,13 @@ Measured at build time and written into the file header (`openline info` prints 
 | --- | --- |
 | US prefixes marked assigned by NANPA: is the official holder one of our holders for that prefix? | 198,963 compared, **99.88%** yes |
 | Canadian prefixes in service per CNAC: same question | 28,636 compared, **99.92%** yes |
-| Officially assigned prefixes missing from the main source, added from the official files | 220 (197 US, 23 Canada) |
+| Officially assigned prefixes missing from the main source, added from the official files | 227 (197 US, 30 Canada, including prefixes assigned but not yet in service) |
 | NANPA's pooled / not-pooled flag against ours | Identical: all 55,992 prefixes NANPA marks "not pooled" have a single holder in our table, and blocks with no holder appear only in prefixes NANPA marks "pooled" |
 
 ### What is not official
 
-- **Block-level holders in pooled prefixes.** NANPA publishes these only through an interactive, CAPTCHA-protected page, so they rest on localcallingguide.com alone. The prefix-level cross-check above is the evidence that the source is careful, but it is not a block-level check.
+- **Block-level holders in pooled prefixes.** NANPA publishes these only through an interactive, CAPTCHA-protected page, so they rest on localcallingguide.com alone. The prefix-level cross-check above is the evidence that the source is careful, but it is not a block-level check. This is why a block with no holder gives `unknown` and never `invalid`.
+- **Area codes outside the official reports.** The header lists the area codes the NANPA and CNAC reports cover (`official_npas`). Only there does an unassigned prefix give `invalid`.
 - **Company kinds (I / C / W).** These come from localcallingguide.com. The official reports name the company and nothing more. `evals/report.md` checks the kinds for the large, well-known companies.
 - **The VoIP, mobile-by-name and pager lists** in `src/openline/nanp.py` are kept by hand.
 

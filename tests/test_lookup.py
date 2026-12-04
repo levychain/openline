@@ -61,6 +61,23 @@ def test_twilio_type_mapping(twilio, twilio_type, ours):
     assert found == {"type": ours, "carrier": "T-Mobile USA, Inc.", "provider": "twilio"}
 
 
+def test_no_environment_variable_can_redirect_the_key(twilio, monkeypatch):
+    """The Twilio key must only ever go to Twilio. Nothing is sent in this test: urlopen is replaced."""
+    import io
+    import urllib.request
+    urls = []
+
+    def fake_urlopen(req, timeout=None):
+        urls.append(req.full_url)
+        return io.BytesIO(b'{"line_type_intelligence": {"type": "mobile"}}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    env = dict(ENV, OPENLINE_TWILIO_URL=twilio, TWILIO_URL=twilio, TWILIO_BASE_URL=twilio, OPENLINE_LOOKUP_URL=twilio)
+    twilio_from_env(env)("+19072001234")
+    assert urls == ["https://lookups.twilio.com/v2/PhoneNumbers/+19072001234?Fields=line_type_intelligence"]
+    assert SEEN == []
+
+
 def test_request_shape_and_auth(twilio):
     FakeTwilio.answers = {"+19072001234": {"type": "mobile"}}
     twilio_from_env(ENV, base_url=twilio)("+19072001234")

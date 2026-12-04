@@ -58,7 +58,9 @@ How to read `phone_source`:
 | `nanp_block` | US, Canada or +1 Caribbean. The type is who the number's block of 1,000 was first assigned to. A number ported since then keeps its old type here. |
 | `user_lookup` | A live answer from Twilio, paid for with the user's own key (only with `--exact`). |
 
-`invalid` means the number can't exist: wrong length, not a number, or a prefix no carrier holds. openline never dials, so a valid number may still be disconnected.
+`invalid` means the number isn't usable as written: wrong length, not a number, damaged by a spreadsheet, or a US/Canada prefix no carrier holds. openline never dials, so a valid number may still be disconnected. Tell the user to look through `invalid.csv` before deleting anything: a wrong `-r` country makes good numbers look invalid.
+
+If openline stops with "Couldn't tell which column holds the phone numbers", show the user the headers and ask, then pass `-c "Name"` (or `-c 2` for the second column).
 
 ### 4. Report
 

@@ -165,7 +165,7 @@ def test_csv_two_phone_columns_picks_the_fuller_one(tmp_path, capsys):
 def test_csv_no_phone_column_exits_2(tmp_path, capsys):
     src = write(tmp_path / "l.csv", "name,email\nAnn,a@b.c\n")
     code, _, err = run(capsys, "csv", src)
-    assert code == 2 and "pick one with -c" in err
+    assert code == 2 and "Pick one with -c" in err
     assert not (tmp_path / "l_openline").exists()
 
 
@@ -212,11 +212,126 @@ def test_csv_existing_phone_type_column_is_not_overwritten(tmp_path, capsys):
     assert row["phone_type"] == "work" and row["openline_type"] == "mobile"
 
 
-def test_csv_ragged_rows_do_not_crash(tmp_path, capsys):
-    src = write(tmp_path / "l.csv", "name,phone\nAnn,907-202-1234,extra,cells\nBob\n")
+def raw_rows(path):
+    with open(path, encoding="utf-8", newline="") as fh:
+        return list(csv.reader(fh))
+
+
+def test_csv_ragged_rows_keep_every_cell(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "name,phone\nAnn,907-202-1234,extra,more\nBob\n")
     assert run(capsys, "csv", src)[0] == 0
+    rows = raw_rows(tmp_path / "l_openline" / "checked.csv")
+    assert rows[0][:4] == ["name", "phone", "extra_1", "extra_2"]
+    assert rows[1][:4] == ["Ann", "907-202-1234", "extra", "more"]
+    assert rows[2][:4] == ["Bob", "", "", ""]
+    typ = rows[0].index("phone_type")
+    assert [r[typ] for r in rows[1:]] == ["mobile", "invalid"]
+
+
+def test_csv_duplicate_header_names_lose_nothing(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone,phone,x\n907-200-1234,+447911123456,1\n")
+    assert run(capsys, "csv", src, "-c", "1")[0] == 0
+    rows = raw_rows(tmp_path / "l_openline" / "checked.csv")
+    assert rows[0][:3] == ["phone", "phone", "x"]
+    assert rows[1][:3] == ["907-200-1234", "+447911123456", "1"]
+    assert rows[1][rows[0].index("phone_e164")] == "+19072001234"
+    run(capsys, "csv", src, "-c", "2", "-o", str(tmp_path / "second"))
+    rows = raw_rows(tmp_path / "second" / "checked.csv")
+    assert rows[1][rows[0].index("phone_e164")] == "+447911123456"
+
+
+@pytest.mark.parametrize("name", ["checked.csv", "mobile.csv", "landline.csv", "invalid.csv", "other.csv"])
+def test_csv_never_overwrites_its_input(tmp_path, capsys, name):
+    text = "name,phone\nAnn,907-202-1234\n"
+    src = write(tmp_path / name, text)
+    code, _, err = run(capsys, "csv", src, "-o", str(tmp_path))
+    assert code == 2 and "overwrite your input" in err
+    assert open(src, encoding="utf-8", newline="").read() == text
+    assert sorted(os.listdir(tmp_path)) == sorted({name, "default.txt.gz"})
+
+
+def test_csv_input_reached_through_a_symlink_is_still_protected(tmp_path, capsys):
+    real = write(tmp_path / "real.csv", "phone\n907-202-1234\n")
+    out = tmp_path / "out"
+    out.mkdir()
+    try:
+        os.symlink(real, out / "checked.csv")
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    code, _, err = run(capsys, "csv", real, "-o", str(out))
+    assert code == 2 and open(real, encoding="utf-8").read() == "phone\n907-202-1234\n"
+
+
+@pytest.mark.parametrize("header,cells", [
+    ("account_number", ["4111111111111111", "5500005555555559"]),     # card-like, 16 digits
+    ("Hotel", ["Hilton", "Marriott"]),
+    ("order number", ["1001", "1002"]),
+    ("phone", ["n/a", "ask Bob"]),                                     # right name, no numbers in it
+])
+def test_csv_does_not_pick_a_column_that_is_not_phone_numbers(tmp_path, capsys, header, cells):
+    src = write(tmp_path / "l.csv", f"id,{header},email\n1,{cells[0]},a@b.c\n2,{cells[1]},c@d.e\n")
+    code, _, err = run(capsys, "csv", src)
+    assert code == 2 and "Pick one with -c" in err
+    assert not (tmp_path / "l_openline").exists()
+
+
+def test_csv_picks_phone_over_a_number_named_decoy(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "account_number,WorkPhone\n4111111111111111,907-202-1234\n")
+    code, out, _ = run(capsys, "csv", src, "--json")
+    assert code == 0 and json.loads(out)["column"] == "WorkPhone"
+
+
+def test_csv_column_by_position(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "a,b\nx,907-202-1234\n")
+    code, out, _ = run(capsys, "csv", src, "-c", "2", "--json")
+    assert code == 0 and json.loads(out)["counts"] == {"mobile": 1}
+
+
+def test_csv_huge_cell_is_handled(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", "phone,notes\n907-202-1234," + "x" * 300_000 + "\n")
+    assert run(capsys, "csv", src)[0] == 0
+    assert len(raw_rows(tmp_path / "l_openline" / "checked.csv")[1][1]) == 300_000
+
+
+def test_csv_malformed_file_exits_2_without_a_traceback(tmp_path, capsys):
+    (tmp_path / "bad.csv").write_bytes(b"phone\n\"907-202-1234\x00\n")
+    code, _, err = run(capsys, "csv", str(tmp_path / "bad.csv"))
+    assert code in (0, 2) and "Traceback" not in err
+
+
+@pytest.mark.parametrize("cell,escaped", [
+    ("=HYPERLINK(\"http://evil\",\"x\")", True),
+    ("@SUM(1)", True),
+    ("+cmd|' /C calc'!A0", True),
+    ("-2+3+cmd", True),
+    ("\tTAB", True),
+    ("+1 907 202 1234", False),
+    ("-5", False),
+    ("(907) 202-1234", False),
+    ("Ann", False),
+    ("", False),
+])
+def test_safe_cell(cell, escaped):
+    assert cli._safe_cell(cell) == (("'" + cell) if escaped else cell)
+
+
+def test_csv_formulas_in_the_users_cells_are_defused_in_output(tmp_path, capsys):
+    src = write(tmp_path / "l.csv", 'name,phone\n"=HYPERLINK(""http://evil"")",+1 907 202 1234\n@SUM(1),907-200-1234\n')
+    run(capsys, "csv", src)
+    rows = raw_rows(tmp_path / "l_openline" / "mobile.csv")
+    assert rows[1][0].startswith("'=HYPERLINK") and rows[1][1] == "+1 907 202 1234"
+    assert raw_rows(tmp_path / "l_openline" / "landline.csv")[1][0] == "'@SUM(1)"
+
+
+def test_csv_exact_mode_bills_each_number_once(tmp_path, capsys, monkeypatch):
+    calls = []
+    import openline.lookup as lookup
+    monkeypatch.setattr(lookup, "twilio_from_env", lambda: (lambda n: calls.append(n) or {"type": "mobile", "provider": "twilio"}))
+    src = write(tmp_path / "l.csv", "phone\n907-200-1234\n(907) 200-1234\n+1 907 200 1234\n+44 7911 123456\nbanana\n")
+    assert run(capsys, "csv", src, "--exact")[0] == 0
+    assert calls == ["+19072001234"]
     rows = read(tmp_path / "l_openline" / "checked.csv")
-    assert [r["phone_type"] for r in rows] == ["mobile", "invalid"]
+    assert [r["phone_source"] for r in rows] == ["user_lookup"] * 3 + ["libphonenumber"] * 2
 
 
 def test_csv_carrier_text_cannot_become_a_formula(tmp_path, capsys):
@@ -238,7 +353,7 @@ def test_info(capsys):
     assert code == 0 and "original assignment" in out and "cannot see ported numbers" in out
     code, out, _ = run(capsys, "info", "--json")
     info = json.loads(out)
-    assert info["prefixes"] == 7 and info["exact_mode_key_present"] is False
+    assert info["prefixes"] == 8 and info["exact_mode_key_present"] is False
 
 
 def test_update_data_from_url_validates_and_installs(tmp_path, capsys):
@@ -277,8 +392,44 @@ def test_update_data_accepts_a_full_size_table(tmp_path, capsys, monkeypatch):
     assert code == 0 and "800 prefixes" in out and target.exists()
 
 
-def test_user_data_file_is_preferred_over_bundled(tmp_path, monkeypatch):
-    path = make_table(tmp_path, name="user.txt.gz").path
+def test_newer_user_data_file_is_preferred_over_bundled(tmp_path, monkeypatch):
+    path = make_table(tmp_path, built="2099-01-01", name="user.txt.gz").path
     monkeypatch.setattr(nanp, "USER_DATA", path)
     t = nanp.BlockTable().load()
-    assert t.path == path and len(t.prefixes) == 7
+    assert t.path == path and len(t.prefixes) == 8
+
+
+def test_older_user_data_file_does_not_shadow_newer_bundled(tmp_path, monkeypatch):
+    path = make_table(tmp_path, built="2001-01-01", name="user.txt.gz").path
+    monkeypatch.setattr(nanp, "USER_DATA", path)
+    t = nanp.BlockTable().load()
+    assert t.path == "bundled" and len(t.prefixes) > 100_000
+
+
+def test_corrupt_user_data_file_falls_back_to_bundled(tmp_path, monkeypatch):
+    bad = tmp_path / "user.txt.gz"
+    bad.write_bytes(b"not gzip")
+    monkeypatch.setattr(nanp, "USER_DATA", str(bad))
+    assert nanp.BlockTable().load().path == "bundled"
+
+
+def test_partial_rebuild_cannot_replace_the_full_table(tmp_path, capsys):
+    code, _, err = run(capsys, "update-data", "--rebuild", "--npa", "212")
+    assert code == 2 and "-o FILE" in err
+    assert not os.path.exists(nanp.USER_DATA)
+    code, _, err = run(capsys, "update-data", "--npa", "212")
+    assert code == 2 and "--rebuild" in err
+
+
+def test_partial_rebuild_with_explicit_output(tmp_path, capsys, monkeypatch):
+    from openline import build_data
+
+    def fake_main(argv):
+        make_table(tmp_path, name="built.txt.gz")
+        os.replace(os.path.join(str(tmp_path), "built.txt.gz"), argv[argv.index("-o") + 1])
+        return 0
+
+    monkeypatch.setattr(build_data, "main", fake_main)
+    target = tmp_path / "partial.txt.gz"
+    code, out, _ = run(capsys, "update-data", "--rebuild", "--npa", "907", "-o", str(target))
+    assert code == 0 and target.exists() and not os.path.exists(nanp.USER_DATA)
