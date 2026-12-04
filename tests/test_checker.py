@@ -847,3 +847,30 @@ def test_malformed_pooled_rows_are_ignored(tmp_path):
     for n in ("907-300-9234", "907-301-1234"):
         assert c.check(n).type in ("unknown", "invalid")
     assert c.check("907-302-1234").type == "mobile"
+
+
+# ---------------------------------------------------------------- review round 7 (passed; these were its should-fix items)
+
+@pytest.mark.parametrize("region,raw", [("US", "20245611.11 USD"), ("US", "USD 20245611.11"), ("US", "20245611.11 dollars"),
+                                        ("GB", "2079460.01 GBP"), ("DE", "EUR 1.234.567,89")])
+def test_prices_with_a_currency_word(table, region, raw):
+    assert Checker(region, table=table).check(raw).reason == "looks_like_a_price"
+
+
+@pytest.mark.parametrize("raw", ["11 15-2345-6789", "+54 11 15 2345 6789", "011 15-2345-6789", "+54 9 11 2345-6789"])
+def test_argentine_mobile_forms(table, raw):
+    assert Checker("AR", table=table).check(raw).e164 == "+5491123456789"
+
+
+def test_check_never_raises_for_any_cell(checker):
+    class Odd:
+        def __str__(self):
+            raise ValueError("no")
+    for raw in (10 ** 5000, Odd(), object(), b"9072021234", 3.5, [], {"a": 1}):
+        assert checker.check(raw).type in ("invalid", "mobile")
+    with pytest.raises(ValueError):
+        checker.check("907-202-1234", region="zz")       # a bad region still raises: that is the caller's mistake
+
+
+def test_negative_scientific_notation_is_not_a_number(checker):
+    assert checker.check("-1.9072021234E+10").type == "invalid"

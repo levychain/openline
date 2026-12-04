@@ -134,3 +134,20 @@ The round-5 must-fix was confirmed. Across about 145,000 fuzzed cells in 22 defa
 | 2 | An extension that libphonenumber didn't read as one was joined into the number: `030 123456 ext 1-2` became `+493012345639812`, with `ext` turned into 398 | A final guard on every answer: its digits and its extension's digits must be the digits written in the cell, in order, and an extension must have a marker (and a marker must yield an extension). Tested for every region libphonenumber knows; 10,992 correctly written numbers in all formats still pass |
 
 Should-fix items addressed: amounts with thousands separators are prices (dotted French phone numbers are not); `011` with no default country is flagged; malformed pooled rows in a table are ignored; a missing comma in the agent-facing text; timing figure corrected.
+
+## Round 7 (2026-12-04): PASS
+
+| area | score |
+| --- | ---: |
+| code quality | 8 |
+| correctness and robustness | 8 |
+| honesty of claims | 8 |
+| eval method | 8 |
+| tests | 8 |
+| privacy and safety | 9 |
+
+No must-fix. Both round-6 items were confirmed fixed. The critic fuzzed about 312,000 cells of 13 kinds across 23 default countries and no default, plus 150,000 random strings, and measured: 0 answers in a different country than libphonenumber's plain reading without a flag; 0 answers whose digits weren't in the cell; 0 unflagged answers with words in the cell; 0 crashes. Of 37,280 correctly written numbers in many formats, the only rejections were documented ones.
+
+Should-fix items it listed, fixed after the pass and so not re-reviewed: prices with a currency word next to them; two common Argentine mobile forms that the digits-match guard rejected; `check` now returns `could_not_read` for any cell that can't even be turned into text; negative scientific notation; `read_011_as_dialling_prefix` added to the flag lists agents read. Documented and left: the old Brazilian `0xx11` form is rejected, and a dotted whole number can be read as a phone number.
+
+Not covered by any round: a live Twilio call, a real `update-data` download, the monthly data workflow, and Windows and Linux for the changes after round 4 (GitHub stopped running CI on the private repository when its free minutes ran out).

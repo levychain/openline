@@ -99,6 +99,8 @@ def clean_cell(raw) -> tuple[str, str | None]:
     if _CURRENCY.search(text):
         return text, "looks_like_a_price"
     if _SCI.match(text):
+        if text.lstrip().startswith("-"):           # a negative quantity is not a phone number
+            return text, "not_a_number"
         try:
             value = Decimal(text.replace(",", "."))
         except InvalidOperation:
@@ -210,6 +212,12 @@ def unfaithful(text: str, num) -> str | None:
         phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.NATIONAL).split("ext")[0])
     if written.endswith(nsn + ext) or written.endswith(national + ext):
         return None
+    if num.country_code == 54 and nsn.startswith("9"):
+        # Argentina: a mobile is written "11 15-2345-6789" at home and "+54 9 11 2345-6789" abroad.
+        # libphonenumber's rewrite (drop the 15, add the 9) is the country's own rule, not a misreading.
+        tail = nsn[1:] + ext
+        if any((written[:i] + written[i + 2:]).endswith(tail) for i in range(len(written) - 1) if written[i:i + 2] == "15"):
+            return None
     return "digits_do_not_match_cell"
 
 
@@ -317,12 +325,15 @@ class Checker:
 
     def check(self, raw, region: str | None = None) -> LineResult:
         """Check one cell. Never raises for bad input: one odd cell must not stop a list of 100,000."""
-        try:
+        region = normalise_region(region) if region else self.default_region   # a bad region is the caller's
+        try:                                                                   # mistake and does raise
             return self._check(raw, region)
-        except ValueError:
-            raise                                   # an unknown region is the caller's mistake, not the cell's
-        except Exception as exc:                    # anything else: say so, don't crash
-            return _invalid("" if raw is None else str(raw)[:200], f"could_not_read ({type(exc).__name__})")
+        except Exception as exc:                    # anything about the cell itself: say so, don't crash
+            try:
+                shown = "" if raw is None else str(raw)[:200]
+            except Exception:
+                shown = ""
+            return _invalid(shown, f"could_not_read ({type(exc).__name__})")
 
     def _check(self, raw, region: str | None = None) -> LineResult:
         original = "" if raw is None else str(raw)
@@ -338,6 +349,8 @@ class Checker:
         core, words_removed = strip_edge_words(text)
         if not _HAS_DIGIT.search(core):
             return _invalid(original, "not_a_number")
+        if _DECIMAL_AMOUNT.match(core):                 # 20245611.11 USD, EUR 1.234,56
+            return _invalid(original, "looks_like_a_price")
         # Read the cell without its edge words first. Only if that isn't a valid number, read it whole,
         # which is how a spaced vanity number (1 800 555 HELP) gets its letters back.
         attempts = [core] if core == text.strip() else [core, text]

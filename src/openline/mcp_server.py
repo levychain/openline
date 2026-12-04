@@ -30,7 +30,7 @@ openline never calls or texts anything, so it cannot tell whether a valid number
 Numbers without a country code are read with default_region (US unless told otherwise; a two-letter
 country code, or "none" when every number carries its country code). If a whole list comes back
 invalid, the default_region is probably wrong: ask the user where the numbers are from.
-A reason containing letters_read_as_digits, words_removed, first_of_several_numbers_in_cell, assumed_missing_plus or read_00_as_dialling_prefix
+A reason containing letters_read_as_digits, words_removed, first_of_several_numbers_in_cell, assumed_missing_plus read_00_as_dialling_prefix or read_011_as_dialling_prefix
 means openline had to interpret the input; tell the user.
 Use check_numbers for up to 1000 at a time. For files, run the `openline csv` command.
 This is not legal advice about TCPA or any other rule.
